@@ -152,7 +152,7 @@ export async function buildMap(entry, { notify = true } = {}) {
     const folder = await mapFolder();
     scene = await Scene.create({
       name: t("Map.SceneName", { name: record.name }), folder: folder.id, navigation: false, tokenVision: true,
-      fog: { exploration: false }, environment: { darknessLevel: 0 },
+      fog: { exploration: false }, environment: { darknessLevel: 0, globalLight: { enabled: true } },
       flags: { [MODULE_ID]: { entryId: entry.id } }, ...data
     });
   }
