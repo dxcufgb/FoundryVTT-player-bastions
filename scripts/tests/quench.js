@@ -730,6 +730,7 @@ export function registerQuench(quench) {
         assert.equal(rec.map.sceneUuid, scene.uuid);
         assert.equal(scene.width, plan.total * 100);
         assert.equal(scene.grid.size, 100);
+        assert.isTrue(scene.environment.globalLight.enabled, "a new map has global illumination on");
         assert.include(scene.background.src, "/bastions/");
         assert.equal(scene.folder?.name, t("FolderName"), "the map is in the Bastions scene folder");
         assert.equal(scene.folder?.type, "Scene");
