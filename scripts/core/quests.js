@@ -55,17 +55,11 @@ function stepsById(record, catalog) {
 }
 
 const fullCache = new Map();
-const stamps = new WeakMap();
 
-/** A catalog's contents as a string, once per catalog object. */
+/** A catalog's contents as a string, read every time (a catalog changed in place gives a new stamp). */
 function catalogStamp(catalog) {
   if (!catalog || typeof catalog !== "object") return "";
-  let s = stamps.get(catalog);
-  if (s === undefined) {
-    s = JSON.stringify([...(catalog.values?.() ?? [])]);
-    stamps.set(catalog, s);
-  }
-  return s;
+  return JSON.stringify([...(catalog.values?.() ?? [])]);
 }
 
 /** Everything the site allows (fullBuild), kept per site and structure: the steps of each building there. */

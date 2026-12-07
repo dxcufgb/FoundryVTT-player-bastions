@@ -50,9 +50,14 @@ export function routeCapacity(fx, rules) {
 /** How many routes one settlement holds at once, by its size. */
 export const ROUTES_PER_SETTLEMENT = { hamlet: 3, village: 6, town: 9, city: 12, metropolis: 15 };
 
-/** The open routes (requested, accepted or active) with one settlement. */
-export function routesWith(record, key) {
-  return routesOf(record).filter(r => r.key === key);
+/**
+ * The open routes (requested, accepted or active) with one settlement. Give the settlement (or its key): a map note
+ * that stands for a place is keyed `faerun:<id>`, and routes saved under the note's id still count for it.
+ */
+export function routesWith(record, settlement) {
+  const keys = new Set(typeof settlement === "object" && settlement ? [settlement.key, settlement.noteId] : [settlement]);
+  keys.delete(undefined); keys.delete(null);
+  return routesOf(record).filter(r => keys.has(r.key));
 }
 
 /**
@@ -61,8 +66,8 @@ export function routesWith(record, key) {
  * counts as a village).
  */
 export function settlementRoom(record, settlement, rules) {
-  const used = routesWith(record, settlement?.key);
-  const kept = record?.tradeSizes?.[settlement?.key];
+  const used = routesWith(record, settlement);
+  const kept = record?.tradeSizes?.[settlement?.key] ?? (settlement?.noteId ? record?.tradeSizes?.[settlement.noteId] : undefined);
   const size = TRADE_SIZES[settlement?.size] ? settlement.size : TRADE_SIZES[kept] ? kept : (used.find(r => TRADE_SIZES[r.size])?.size ?? null);
   const table = rules?.tradeRoutesPerSettlement ?? ROUTES_PER_SETTLEMENT;
   const max = Math.max(1, Math.floor(Number(table[size ?? "village"] ?? ROUTES_PER_SETTLEMENT[size ?? "village"]) || 1));
@@ -123,7 +128,8 @@ export function settlementList(record, notes = [], places = []) {
     // A note that stands for a place of the place list keeps that place's key (faerun:<id>), so routes and sizes
     // stay with the place whether it is reached through its note or the list.
     if (n.placeId) {
-      const size = TRADE_SIZES[record?.tradeSizes?.[`faerun:${n.placeId}`]] ? record.tradeSizes[`faerun:${n.placeId}`] : TRADE_SIZES[n.size] ? n.size : undefined;
+      const kept = record?.tradeSizes?.[`faerun:${n.placeId}`] ?? record?.tradeSizes?.[n.id];
+      const size = TRADE_SIZES[kept] ? kept : TRADE_SIZES[n.size] ? n.size : undefined;
       out.push({ key: `faerun:${n.placeId}`, id: n.placeId, noteId: n.id, name: n.name, distance: Math.round(Number(n.distance) || 0),
         ...(size ? { size } : {}), source: "map" });
       continue;

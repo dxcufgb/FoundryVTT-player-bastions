@@ -1682,6 +1682,17 @@ export function registerCoreTests({ describe, it, assert }) {
       const plain = settlementList(rec, [{ id: "n2", name: "Mill End", distance: 9 }]);
       assert.equal(plain.find(s => s.name === "Mill End").key, "n2", "a plain note keeps its own id");
     });
+    it("routes saved under a note's id still count once that note stands for a place", () => {
+      const rec = workedExampleRecord();
+      rec.tradeRoutes = { r1: { id: "r1", key: "n1", name: "Baldur's Gate", size: "town", state: "active" } };
+      rec.tradeSizes = { n1: "town" };
+      const bg = settlementList(rec, [{ id: "n1", name: "Baldur's Gate", distance: 30, placeId: "baldurs-gate" }], []).find(s => s.noteId === "n1");
+      assert.equal(bg.key, "faerun:baldurs-gate");
+      assert.equal(bg.size, "town", "the size the note's first route rolled is kept");
+      const room = settlementRoom(rec, bg, rules);
+      assert.equal(room.used, 1, "the old route counts");
+      assert.equal(room.size, "town");
+    });
     it("rolls and requests never go to a place whose distance isn't known; the GM's dialogs can", () => {
       const rec = workedExampleRecord();
       const list = settlementList(rec, [], [{ id: "x", name: "Far Town", size: "town", region: "R", distance: null },
@@ -2012,8 +2023,14 @@ export function registerCoreTests({ describe, it, assert }) {
       rec.features.wt = { id: "watchtower", count: 4 };
       const four = bastionScale(rec, { rules, catalog });
       const more = buildCatalog({ watchtower: { max: 8 } });
-      assert.ok(bastionScale(rec, { rules, catalog: more }) <= four, "eight towers allowed: four is a smaller share");
+      assert.ok(bastionScale(rec, { rules, catalog: more }) < four, "eight towers allowed: four is a smaller share");
       assert.equal(bastionScale(rec, { rules, catalog }), four, "the same catalog gives the same answer");
+      const edited = buildCatalog();
+      const before = bastionScale(rec, { rules, catalog: edited });
+      edited.get("watchtower").max = 8;
+      const after = bastionScale(rec, { rules, catalog: edited });
+      assert.equal(after, bastionScale(rec, { rules, catalog: more }), "a catalog changed in place answers like a fresh one");
+      assert.ok(after < before, "eight towers allowed: four is a smaller share");
     });
   });
 

@@ -113,14 +113,16 @@ export class PlacePinApp extends HandlebarsApplicationMixin(ApplicationV2) {
       const scene = game.scenes?.get(this.sceneId);
       if (scene) await scene.view();
     }
+    // Closed at any await below: nothing is placed (whoever asked was already told it was cancelled).
+    if (this.closed) return;
     await this.minimize();
+    if (this.closed) return;
     this.picking = new AbortController();
     const point = await pickPoint({ signal: this.picking.signal });
     this.picking = null;
-    // Closed while the GM was picking: nothing is placed (whoever asked was already told it was cancelled).
     if (this.closed) return;
     await this.maximize();
-    if (!point) return;
+    if (this.closed || !point) return;
     if (this.lockScene && point.sceneUuid !== game.scenes?.get(this.sceneId)?.uuid) {
       return ui.notifications.warn(t("Places.WrongScene", { scene: game.scenes?.get(this.sceneId)?.name ?? "" }));
     }
