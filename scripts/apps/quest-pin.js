@@ -52,6 +52,8 @@ export class PlacePinApp extends HandlebarsApplicationMixin(ApplicationV2) {
     /** Set once the window closes: a map pick still under way is cancelled and places nothing. */
     this.closed = false;
     this.picking = null;
+    /** The onPick() under way: closing waits for it, so whoever asked hears of a pin that was placed after all. */
+    this.placing = null;
   }
 
   static DEFAULT_OPTIONS = {
@@ -73,7 +75,9 @@ export class PlacePinApp extends HandlebarsApplicationMixin(ApplicationV2) {
     this.closed = true;
     this.picking?.abort();
     PlacePinApp.instances.delete(this.key);
-    for (const resolve of this.waiting.splice(0)) resolve(this.placed);
+    const answer = () => { for (const resolve of this.waiting.splice(0)) resolve(this.placed); };
+    if (this.placing) this.placing.then(answer, answer);
+    else answer();
   }
 
   /** False when what is being placed is gone (a quest that left the board): the dialog says so. */
@@ -126,14 +130,18 @@ export class PlacePinApp extends HandlebarsApplicationMixin(ApplicationV2) {
     if (this.lockScene && point.sceneUuid !== game.scenes?.get(this.sceneId)?.uuid) {
       return ui.notifications.warn(t("Places.WrongScene", { scene: game.scenes?.get(this.sceneId)?.name ?? "" }));
     }
-    const res = await this.onPick?.(point);
+    let res;
+    this.placing = (async () => {
+      res = await this.onPick?.(point);
+      if (res?.ok !== false) this.placed = point;
+    })();
+    try { await this.placing; } finally { this.placing = null; }
     if (res?.ok === false) {
       if (res.reason) ui.notifications.warn(res.reason);
       return;
     }
-    this.placed = point;
     ui.notifications.info(t("Places.Pinned", { name: this.place.name }));
-    this.close();
+    if (!this.closed) this.close();
   }
 }
 
