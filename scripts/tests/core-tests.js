@@ -22,8 +22,12 @@ import { GROUNDS, FOOTPRINTS } from "../data/grounds.js";
 import { syncLayout, wallFixtures, buildingWalls, mergeSegments, boundsOf, ROAD } from "../core/layout.js";
 import { mapPlan } from "../core/mapplan.js";
 import { SECTIONS, SYSTEM_SECTION, sectionOfExpansion, sectionOfFacility, specialSlots, canTakeFacility, mergeSameKind } from "../core/sections.js";
-import { settlementList, cleanSettlement, quoteRoute, makeRequest, rollTradeRequest, transitionRoute, advanceTrade, canAcceptRoute, routeTotals, tradeCandidates, requestChance, settlementRoom, routeCapacity, routeCharge, rememberSize } from "../core/trade.js";
+import { normName, settlementList, cleanSettlement, quoteRoute, makeRequest, rollTradeRequest, transitionRoute, advanceTrade, canAcceptRoute, routeTotals, tradeCandidates, requestChance, settlementRoom, routeCapacity, routeCharge, rememberSize } from "../core/trade.js";
 import { EFFECT_PRESETS, MODES, isInside, resolveChange, cleanEffect, activeEffects, effectData, effectStamp, planActorEffects } from "../core/effects.js";
+import { bastionScale, questOdds, rollQuestCount, countOdds, difficultyFor, levelTier, goldFor, rarityOdds, rollReward, rollItem,
+  rollQuest, rollPlace, rollBoard, lapsedOffers, transitionQuest, splitGold, wildPoint, unitsPerMile, boardLevel, DIFFICULTIES, RARITIES } from "../core/quests.js";
+import { QUEST_TYPES } from "../data/tables.js";
+import { FAERUN_PLACES } from "../data/faerun.js";
 import { CODEX_JOURNALS, INHABITANTS, codexId, codexUuid, codexJournalOf, journalId, pageId, folderId } from "../core/codex.js";
 
 /**
@@ -74,7 +78,7 @@ export function registerCoreTests({ describe, it, assert }) {
 
   describe("Data", () => {
     it("ships 97 expansions (4 of them old wall entries kept for old saves) in seven groups, all with names, groups and costs", () => {
-      assert.equal(EXPANSIONS.length, 97);
+      assert.equal(EXPANSIONS.length, 98);
       assert.equal(EXPANSIONS.filter(e => e.legacy).length, 4);
       for (const e of EXPANSIONS) {
         assert.ok(e.name, `${e.id} has a name`);
@@ -1647,6 +1651,72 @@ export function registerCoreTests({ describe, it, assert }) {
       assert.equal(settlementRoom(rec, note, rules).size, "city", "no routes left, the size is kept");
       assert.equal(settlementList(rec, [{ id: "note1", name: "Mill End", distance: 20 }]).find(x => x.key === "note1").size, "city");
     });
+    it("the place list joins the settlements: once a name, its distance only when it is on the Bastion's map", () => {
+      const rec = workedExampleRecord();
+      rec.location.settlement = { name: "Daggerford", distance: 5, size: "town" };
+      const places = [
+        { id: "daggerford", name: "Daggerford", size: "town", region: "Sword Coast", distance: null, marked: false },
+        { id: "waterdeep", name: "Waterdeep", size: "metropolis", region: "Sword Coast", distance: 40, marked: true },
+        { id: "baldurs-gate", name: "Baldur's Gate", size: "metropolis", region: "Sword Coast", distance: null, marked: true }
+      ];
+      const list = settlementList(rec, [{ id: "n1", name: "waterdeep", distance: 38 }], places);
+      assert.equal(list.filter(s => s.name.toLowerCase() === "daggerford").length, 1, "the Bastion's own settlement keeps its name");
+      assert.equal(list.find(s => s.name.toLowerCase() === "waterdeep").source, "map", "a map note of that name comes first");
+      const bg = list.find(s => s.key === "faerun:baldurs-gate");
+      assert.ok(bg, "a place joins as faerun:<id>");
+      assert.equal(bg.distance, null, "not on the Bastion's map: no distance");
+      assert.equal(bg.size, "metropolis");
+      assert.equal(bg.source, "faerun");
+      assert.ok(bg.marked);
+    });
+    it("one place, one key: apostrophes and accents don't split it, and its note keeps the place's key", () => {
+      const rec = workedExampleRecord();
+      assert.equal(normName("Baldur’s Gate"), normName("the Baldurs Gate"));
+      const places = [{ id: "baldurs-gate", name: "Baldur's Gate", size: "metropolis", region: "R", distance: null }];
+      const list = settlementList(rec, [{ id: "n1", name: "Baldur’s Gate", distance: 30, placeId: "baldurs-gate", size: "metropolis" }], places);
+      const hits = list.filter(s => normName(s.name) === normName("Baldur's Gate"));
+      assert.equal(hits.length, 1, "listed once");
+      assert.equal(hits[0].key, "faerun:baldurs-gate", "the note keeps the place's key: its routes still count");
+      assert.equal(hits[0].noteId, "n1");
+      assert.equal(hits[0].distance, 30);
+      const plain = settlementList(rec, [{ id: "n2", name: "Mill End", distance: 9 }]);
+      assert.equal(plain.find(s => s.name === "Mill End").key, "n2", "a plain note keeps its own id");
+    });
+    it("routes saved under a note's id still count once that note stands for a place", () => {
+      const rec = workedExampleRecord();
+      rec.tradeRoutes = { r1: { id: "r1", key: "n1", name: "Baldur's Gate", size: "town", state: "active" } };
+      rec.tradeSizes = { n1: "town" };
+      const bg = settlementList(rec, [{ id: "n1", name: "Baldur's Gate", distance: 30, placeId: "baldurs-gate" }], []).find(s => s.noteId === "n1");
+      assert.equal(bg.key, "faerun:baldurs-gate");
+      assert.equal(bg.size, "town", "the size the note's first route rolled is kept");
+      const room = settlementRoom(rec, bg, rules);
+      assert.equal(room.used, 1, "the old route counts");
+      assert.equal(room.size, "town");
+    });
+    it("rolls and requests never go to a place whose distance isn't known; the GM's dialogs can", () => {
+      const rec = workedExampleRecord();
+      const list = settlementList(rec, [], [{ id: "x", name: "Far Town", size: "town", region: "R", distance: null },
+        { id: "y", name: "Near Town", size: "town", region: "R", distance: 12 }]);
+      assert.ok(!tradeCandidates(rec, list, rules).some(s => s.key === "faerun:x"));
+      assert.ok(tradeCandidates(rec, list, rules).some(s => s.key === "faerun:y"));
+      assert.ok(tradeCandidates(rec, list, rules, { unknown: true }).some(s => s.key === "faerun:x"));
+      let n = 0;
+      const rng = () => ((n = (n * 9301 + 49297) % 233280) / 233280);
+      for (let i = 0; i < 40; i++) {
+        const place = rollPlace("settlement", "easy", { settlements: list, terrain: "plains", rules, rng });
+        assert.ok(place.name !== "Far Town", "a roll never picks an unmeasured place");
+      }
+    });
+    it("the Faerûn list: unique ids and names, a known size and a region for every place", () => {
+      assert.ok(FAERUN_PLACES.length >= 150);
+      assert.equal(new Set(FAERUN_PLACES.map(p => p.id)).size, FAERUN_PLACES.length, "ids are unique");
+      assert.equal(new Set(FAERUN_PLACES.map(p => p.name.toLowerCase())).size, FAERUN_PLACES.length, "names are unique");
+      for (const p of FAERUN_PLACES) {
+        assert.ok(/^[a-z0-9-]+$/.test(p.id), `${p.id}: a plain id (record keys and flags)`);
+        assert.ok(["hamlet", "village", "town", "city", "metropolis"].includes(p.size), `${p.id}: size`);
+        assert.ok(p.region, `${p.id}: region`);
+      }
+    });
     it("a full build takes the founding building to its most (four watchtowers)", () => {
       const r = fullBuild(RIVER_KEEP, { rules, catalog });
       const towers = Object.values(r.record.features).filter(f => f.id === "watchtower").reduce((n, f) => n + (Number(f.count) || 1), 0);
@@ -1761,6 +1831,206 @@ export function registerCoreTests({ describe, it, assert }) {
         rng: seeded(5), newId, settlements: towns });
       assert.ok(report.tradeRequest, "a request");
       assert.equal(record.tradeRoutes[report.tradeRequest.id].state, "requested");
+    });
+  });
+
+  describe("Quests", () => {
+    const founded = () => createRecord({ name: "Q", location: RIVER_KEEP, structure: { type: "keep", acquisition: "reward" } }, { newId, now: 0 });
+    const full = () => fullBuild(RIVER_KEEP, { rules, catalog }).record;
+    const share = (rng, n, p, test) => { let k = 0; for (let i = 0; i < n; i++) if (test(rollQuestCount(9, p, rng))) k++; return k / n; };
+
+    it("the Adventurers' Guild: three levels, quests from the first, workers and a little more income than they cost", () => {
+      const e = catalog.get("adventurers-guild");
+      assert.equal(e.group, "trade");
+      assert.equal(e.tiers.length, 3);
+      const dearest = Math.max(...rules.access.map(r => r.material)) * rules.foodBuyGp;
+      const perWorker = rules.workerWage + rules.foodPerPerson * rules.turnDays * dearest;
+      for (let tier = 1; tier <= 3; tier++) {
+        const fx = featureEffects(e, { id: e.id, tier });
+        assert.equal(fx.questBoard, tier, `level ${tier}`);
+        assert.ok(fx.workers > 0, "it needs people to work: beds and food");
+        const cost = fx.workers * perWorker;
+        assert.ok(fx.income > cost && fx.income < cost * 2, `level ${tier}: ${fx.income} GP in, ${cost.toFixed(1)} GP out: a bit more`);
+      }
+      const rec = founded();
+      assert.equal(boardLevel(stats(rec)), 0);
+      rec.features.ag = { id: "adventurers-guild", tier: 2 };
+      const s = stats(rec);
+      assert.equal(boardLevel(s), 2);
+      assert.ok(s.people.workers >= 5, "its workers live at the Bastion");
+    });
+
+    it("the Bastion's size: near 0 when founded, 1 with everything its site allows", () => {
+      assert.ok(bastionScale(founded(), { rules, catalog }) < 0.05);
+      assert.equal(bastionScale(full(), { rules, catalog }), 1);
+      const half = founded();
+      for (const [i, id] of ["kitchen", "granary", "well", "chapel", "inn", "trading-post", "watchtower", "market-square"].entries()) half.features[`h${i}`] = { id, tier: 1, size: "roomy", count: 1 };
+      const mid = bastionScale(half, { rules, catalog });
+      assert.ok(mid > 0.05 && mid < 0.5, `a few buildings: ${mid}`);
+    });
+
+    it("a small Bastion rarely has quests and almost never more than three; a full one nearly always, and usually more than five", () => {
+      const lo = questOdds(0, 1, rules), hi = questOdds(1, 1, rules);
+      assert.equal(questOdds(1, 0, rules), 0, "no guild, no quests");
+      const rng = seeded(7);
+      const n = 10000;
+      assert.ok(share(rng, n, lo, c => c === 0) > 0.4, "a small Bastion: often nothing");
+      assert.ok(share(rng, n, lo, c => c > 3) < 0.01, "a small Bastion: almost never more than three");
+      assert.ok(share(rng, n, hi, c => c === 0) < 0.01, "a full Bastion: almost always something");
+      assert.ok(share(rng, n, hi, c => c >= 6) > 0.6, "a full Bastion: more than five more often than not");
+      assert.ok(questOdds(0.5, 3, rules) > questOdds(0.5, 1, rules), "a bigger guild posts a little more");
+      const o = countOdds(9, 0.3);
+      assert.closeTo(o.reduce((a, b) => a + b, 0), 1, 1e-9);
+      assert.equal(o.length, 10);
+    });
+
+    it("difficulty is its own roll: the same for any Bastion, nudged by the kind of quest, never past the ends", () => {
+      assert.equal(difficultyFor(1, 0, rules), "trivial");
+      assert.equal(difficultyFor(30, 0, rules), "trivial");
+      assert.equal(difficultyFor(31, 0, rules), "easy");
+      assert.equal(difficultyFor(83, 0, rules), "hard");
+      assert.equal(difficultyFor(100, 0, rules), "deadly");
+      assert.equal(difficultyFor(100, 1, rules), "deadly");
+      assert.equal(difficultyFor(1, -1, rules), "trivial");
+      assert.equal(difficultyFor(50, 1, rules), "moderate");
+      const tally = rec => {
+        const s = stats(rec);
+        const rng = seeded(3);
+        const out = Object.fromEntries(DIFFICULTIES.map(d => [d, 0]));
+        for (let i = 0; i < 300; i++) out[rollQuest({ id: `q${i}`, rules, rng, level: 1, partyLevel: 5, terrain: "plains", settlements: [] }).difficulty]++;
+        return { s, out };
+      };
+      const small = founded(), big = full();
+      assert.deepEqual(tally(small).out, tally(big).out, "the Bastion's size plays no part");
+      for (const type of Object.keys(QUEST_TYPES)) assert.ok([-1, 0, 1].includes(QUEST_TYPES[type].nudge), type);
+    });
+
+    it("rewards: more gold and better items for harder quests and higher levels", () => {
+      assert.deepEqual([1, 4, 5, 10, 11, 16, 17, 20].map(levelTier), [0, 0, 1, 1, 2, 2, 3, 3]);
+      for (let tier = 0; tier < 4; tier++) {
+        const avg = DIFFICULTIES.map(d => goldFor(d, tier, rules).average);
+        for (let i = 1; i < avg.length; i++) assert.ok(avg[i] > avg[i - 1], `tier ${tier}: ${DIFFICULTIES[i]} pays more than ${DIFFICULTIES[i - 1]}`);
+        if (tier) assert.ok(goldFor("moderate", tier, rules).average > goldFor("moderate", tier - 1, rules).average);
+      }
+      const chances = DIFFICULTIES.map(d => rules.questItemChance[d]);
+      for (let i = 1; i < chances.length; i++) assert.ok(chances[i] >= chances[i - 1], "item chance never falls with difficulty");
+      assert.equal(rules.questItemChance.trivial, 0, "trivial quests pay gold only");
+      const best = (d, tier) => Math.max(...rarityOdds(d, tier, rules).map(([r]) => RARITIES.indexOf(r)));
+      assert.equal(best("easy", 0), 0, "easy: common");
+      assert.ok(best("deadly", 0) > best("hard", 0));
+      assert.ok(best("hard", 2) > best("hard", 0), "higher levels, better items");
+      assert.equal(best("deadly", 3), RARITIES.indexOf("legendary"), "only a deadly quest reaches legendary");
+      assert.equal(best("hard", 3), RARITIES.indexOf("veryRare"));
+      const r = rollReward("hard", 12, rules, seeded(9));
+      assert.ok(r.gold >= 2 * 75 * 20 && r.gold <= 8 * 75 * 20, `hard at level 12: ${r.gold}`);
+      assert.equal(r.itemChance, rules.questItemChance.hard);
+      assert.equal(rollItem({ difficulty: "trivial", reward: { itemChance: 0 } }, rules, seeded(1)), null);
+      assert.ok(rollItem({ difficulty: "deadly", reward: { itemChance: 100, tier: 1 } }, rules, seeded(1)).rarity);
+      assert.isTrue(rollItem({ difficulty: "easy", reward: { itemChance: 100, consumable: true, tier: 0 } }, rules, seeded(1)).consumable, "easy: a potion or scroll");
+    });
+
+    it("a quest: a kind, a giver, a place (a settlement within reach, or the wild) and a reward", () => {
+      const rng = seeded(11);
+      const towns = [{ key: "home", name: "Ashford", distance: 8, source: "home" }, { key: "gm:x", name: "Farhold", distance: 140, source: "gm" }];
+      for (let i = 0; i < 200; i++) {
+        const q = rollQuest({ id: `q${i}`, turn: 4, partyLevel: 3, level: 1, settlements: towns, terrain: "forest", rules, rng });
+        assert.ok(QUEST_TYPES[q.type] && DIFFICULTIES.includes(q.difficulty));
+        assert.equal(q.state, "offered");
+        assert.equal(q.deadline, 4 + rules.questOfferTurns);
+        assert.ok(q.title && q.brief && !/[{}]/.test(q.title + q.brief), q.title);
+        if (q.place.kind === "settlement") {
+          assert.include(["Ashford", "Farhold"], q.place.name);
+          if (q.place.name === "Farhold") assert.ok(q.difficulty === "hard" || q.difficulty === "deadly", "far places for hard quests");
+        } else {
+          assert.ok(q.place.distance >= 1 && q.place.direction);
+          assert.ok(QUEST_TYPES[q.type].where !== "settlement", "a settlement quest goes to a settlement when one is known");
+        }
+      }
+      const wild = rollQuest({ id: "w", type: "escort", rules, rng: seeded(2), settlements: [] });
+      assert.equal(wild.place.kind, "wild", "no settlement known: the quest goes into the wild");
+      assert.equal(rollQuest({ id: "h", level: 2, turn: 1, rules, rng: seeded(2) }).deadline, 1 + rules.questOfferTurns + 1, "a Hiring Hall keeps offers a turn longer");
+    });
+
+    it("rolling the board replaces untaken offers, keeps taken quests and fills only the places left", () => {
+      const rec = full();
+      rec.quests = { a: { id: "a", state: "accepted" }, o: { id: "o", state: "offered", deadline: 9 } };
+      const s = stats(rec);
+      let n = 0;
+      const res = rollBoard(rec, s, { rules, catalog, partyLevel: 5, settlements: [], rng: seeded(5), turn: 2, newId: () => `n${++n}` });
+      assert.equal(res.level, 3);
+      assert.equal(res.slots, rules.questSlots - 1);
+      assert.deepEqual(res.removed.map(q => q.id), ["o"]);
+      assert.equal(res.quests.length, res.count);
+      assert.ok(res.count <= res.slots);
+      const none = founded();
+      assert.equal(rollBoard(none, stats(none), { rules, catalog, rng: seeded(5) }).count, 0, "no guild, no quests");
+      const siege = { ...rec, siege: { day: 1 } };
+      assert.equal(rollBoard(siege, s, { rules, catalog, rng: seeded(5) }).count, 0, "nobody posts during a siege");
+    });
+
+    it("offers lapse after their deadline (in the turn); taken quests stay", () => {
+      const rec = founded();
+      rec.quests = { a: { id: "a", state: "offered", deadline: 2 }, b: { id: "b", state: "offered", deadline: 3 }, c: { id: "c", state: "accepted", deadline: 0 } };
+      assert.deepEqual(lapsedOffers(rec, 3).map(q => q.id), ["a"]);
+      rec.turn = { ...(rec.turn ?? {}), number: 2 };
+      const { record: next, report } = advanceTurn(rec, { stats: stats(rec), rules, catalog, now: 0, days: 7, rng: seeded(1), newId, partyLevel: 3 });
+      assert.deepEqual(Object.keys(next.quests).sort(), ["b", "c"]);
+      assert.deepEqual(report.questsLapsed.map(q => q.id), ["a"]);
+    });
+
+    it("a quest's states: offered → taken → completed or failed; offers can be turned down", () => {
+      const q = { id: "q", state: "offered" };
+      assert.equal(transitionQuest(q, "accept", { turn: 3 }).quest.state, "accepted");
+      assert.equal(transitionQuest(q, "accept", { turn: 3 }).quest.acceptedTurn, 3);
+      assert.equal(transitionQuest(q, "decline").quest.outcome, "declined");
+      assert.isFalse(transitionQuest(q, "complete").ok, "an offer can't be completed");
+      const taken = { id: "q", state: "accepted" };
+      assert.equal(transitionQuest(taken, "complete").quest.outcome, "completed");
+      assert.equal(transitionQuest(taken, "fail").quest.outcome, "failed");
+      assert.equal(transitionQuest(taken, "abandon").quest.outcome, "failed");
+      assert.isFalse(transitionQuest(taken, "decline").ok);
+      assert.isTrue(transitionQuest(taken, "remove").ended);
+      assert.isFalse(transitionQuest(taken, "nonsense").ok);
+    });
+
+    it("gold split among the owners: whole GP, nothing lost", () => {
+      assert.deepEqual(splitGold(100, 3), [34, 33, 33]);
+      assert.deepEqual(splitGold(5, 1), [5]);
+      assert.deepEqual(splitGold(0, 4), [0, 0, 0, 0]);
+    });
+
+    it("a wild place on the map: its miles toward its direction from the marker, or nothing when off the map", () => {
+      const grid = { gridSize: 100, gridDistance: 5, width: 10000, height: 10000 };
+      assert.deepEqual(wildPoint({ x: 5000, y: 5000 }, { kind: "wild", distance: 10, direction: "N" }, grid), { x: 5000, y: 4800 });
+      assert.deepEqual(wildPoint({ x: 5000, y: 5000 }, { kind: "wild", distance: 10, direction: "E" }, grid), { x: 5200, y: 5000 });
+      assert.equal(wildPoint({ x: 100, y: 100 }, { kind: "wild", distance: 50, direction: "W" }, grid), null);
+      assert.equal(wildPoint({ x: 0, y: 0 }, { kind: "settlement", distance: 5 }, grid), null);
+    });
+
+    it("a wild place's miles turn into the scene's units; unknown units leave the pin to the GM", () => {
+      const place = { kind: "wild", distance: 1, direction: "E" };
+      const at = units => wildPoint({ x: 0, y: 0 }, place, { gridSize: 100, gridDistance: 5280, units });
+      assert.deepEqual(at("ft"), { x: 100, y: 0 }, "a mile is 5280 ft");
+      assert.deepEqual(wildPoint({ x: 0, y: 0 }, place, { gridSize: 100, gridDistance: 1, units: "mi" }), { x: 100, y: 0 });
+      assert.deepEqual(wildPoint({ x: 0, y: 0 }, { ...place, distance: 10 }, { gridSize: 100, gridDistance: 1, units: "km" }), { x: 1609, y: 0 });
+      assert.equal(at("leagues"), null);
+      assert.equal(at(""), null);
+      assert.equal(unitsPerMile("Miles"), 1);
+    });
+
+    it("the Bastion's size follows the catalog's contents, not only its size", () => {
+      const rec = founded();
+      rec.features.wt = { id: "watchtower", count: 4 };
+      const four = bastionScale(rec, { rules, catalog });
+      const more = buildCatalog({ watchtower: { max: 8 } });
+      assert.ok(bastionScale(rec, { rules, catalog: more }) < four, "eight towers allowed: four is a smaller share");
+      assert.equal(bastionScale(rec, { rules, catalog }), four, "the same catalog gives the same answer");
+      const edited = buildCatalog();
+      const before = bastionScale(rec, { rules, catalog: edited });
+      edited.get("watchtower").max = 8;
+      const after = bastionScale(rec, { rules, catalog: edited });
+      assert.equal(after, bastionScale(rec, { rules, catalog: more }), "a catalog changed in place answers like a fresh one");
+      assert.ok(after < before, "eight towers allowed: four is a smaller share");
     });
   });
 

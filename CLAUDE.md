@@ -12,9 +12,9 @@ The README stays short (intro, installation, links); the user guide, settings, A
 fields live in the GitHub wiki (`FoundryVTT-player-bastions.wiki`): update the wiki page when a feature changes.
 
 ## Layout
-- `scripts/data/` – pure data: `location.js` (wizard questions and effects), `structures.js`, `catalog.js` (93 expansions plus legacy wall entries,
+- `scripts/data/` – pure data: `location.js` (wizard questions and effects), `structures.js`, `catalog.js` (94 expansions plus legacy wall entries,
   tiers, `levels()` / `MAX_LEVELS` for industries, `ENLARGE`), `tables.js` (dispatch methods, forces, merchant tiers, visitors, fallback events, guests, treasure),
-  `rules.js` (every number, `mergeRules`), `grounds.js` (grounds sizes, footprint per expansion, wall layers),
+  `rules.js` (every number, `mergeRules`), `faerun.js` (`FAERUN_PLACES`: { id, name, size, region }), `grounds.js` (grounds sizes, footprint per expansion, wall layers),
   `map-style.js` (textures by terrain, floors and furnishings by building, wall-band crops).
 - `scripts/core/` – the pure engine (no Foundry globals; Node-testable): `catalog.js` (overrides, prerequisites,
   `featureEffects`, road tier), `stats.js` (`computeStats` with breakdowns), `siege.js` (holdout model, live siege day),
@@ -79,6 +79,30 @@ fields live in the GitHub wiki (`FoundryVTT-player-bastions.wiki`): update the w
   on Bastion / group-member changes), `apps/effects-app.js` (`BastionEffectsApp`, GM-only list + editor). Inside:
   `record.inside.<actorId>` (`setInside` action), else `record.presence`; `setPresence` clears the marks. GM actions
   `saveBastionEffect`, `toggleBastionEffect`, `removeBastionEffect`.
+- Quest Board: `core/quests.js` (pure: `bastionScale` = average share built of every building `fullBuild` allows at the
+  site (cached per site), `questOdds` (rules.questOddsSmall → questOddsFull by scale, + questOddsPerLevel per guild level
+  above 1), `rollBoard` (rules.questSlots places less taken quests, each filled with that chance; untaken offers replaced),
+  `rollQuest` (QUEST_TYPES / QUEST_GIVERS / QUEST_PLACES in data/tables.js; difficulty from its own d100, never the size;
+  gold `questGold` × `questGoldTier[levelTier]`; item chance and rarity rolled at completion by `rollItem`),
+  `transitionQuest`, `wildPoint`). `record.quests.<id>` (offered → accepted; ended quests leave the record), `record.questRoll`.
+  Needs the `adventurers-guild` expansion (`fx.questBoard`; workers, income a little above their cost). `advanceTurn` drops
+  offers past `deadline` (`report.questsLapsed`). `scripts/quests.js`: `rollQuestsFor`, GM-only pins (a Note linked to a
+  journal entry with default ownership NONE, folder flag `questFolder`, note flag `questPin`), `findQuestPoint` (wild: miles
+  and direction from the marker; settlement: its map note or a note of that name on any scene), Quest Log quest, chat cards.
+  `apps/quest-pin.js` (`QuestPinApp`: scene dropdown → Go to scene → location + pick the point). Actions `rollQuests`,
+  `endQuest`, `pinQuest` (GM), `questOp` (owners: accept, decline, abandon). Tab "quests" (`questsPage`, facilities-page.js).
+  Setting `questsEachTurn`. `scripts/items.js`: `randomMagicItem(rarity, { consumable })` (treasure events and quests).
+- Place list: `scripts/gazetteer.js` (setting `places` "faerun"/"off"; hidden `placeMarks` { <placeId>: { sceneId, noteId } }).
+  A place is marked by a note flagged `place` or any note of its name (`normName`, core/trade.js; `placeOfNote`) on any scene; `autoMarkPlaces`
+  (responsible GM, ready and debounced on note/scene changes) remembers them. `placeSettlements(record)` feeds
+  `settlementList(record, notes, places)` (key `faerun:<id>`, `source: "faerun"`, distance null unless marked on the
+  marker's scene). Rolls (`tradeCandidates`, `rollPlace`) skip unknown distances; the GM's dialogs pass `{ unknown: true }`.
+  Whenever the GM uses an unmarked place (wizard settlement name, Add settlement, New request) `ensurePlaceMarked` asks
+  through `PlacePinApp.ask` (apps/quest-pin.js; `QuestPinApp` extends it). `requestTradeRoute` takes `distance` for one
+  off the Bastion's map (blank is refused, 0 is a distance). A map note that stands for a place keeps the key
+  `faerun:<id>` (`placeId` from tradeSettlements, `noteId` kept), so routes and sizes stay with the place.
+  `settlementsNear` (marker.js) skips Bastion markers and quest pins. `ensurePlaceMarked` with a scene locks the pin
+  dialog to it and is true only once the place stands there.
 - `scripts/tests/` – `core-tests.js` (shared engine tests), `quench.js` (Quench batches + built-in runner); `tests/run-node.mjs`.
 
 ## Invariants

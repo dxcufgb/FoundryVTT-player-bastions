@@ -1,4 +1,5 @@
 import { MODULE_ID, t, gp, randomId, now, escapeHTML, rules } from "./util.js";
+import { randomMagicItem } from "./items.js";
 import { patchRecord, getRecord, ownerActors } from "./store.js";
 import { eventForRoll, eventKeyFromText, guestForRoll, treasureForRoll, requestForAid, rollDice } from "./core/visitors.js";
 import { EVENTS } from "./data/tables.js";
@@ -240,20 +241,6 @@ export async function applyEvent(entry, record, stats, ctx, ev) {
   await patchRecord(entry, { [`events.${ev.id}.messageId`]: msg.id });
   Hooks.callAll(`${MODULE_ID}.eventRolled`, entry, ev);
   return ev;
-}
-
-async function randomMagicItem(rarity) {
-  const pools = game.packs.filter(p => p.documentName === "Item" && p.metadata.packageType !== "world");
-  const hits = [];
-  for (const pack of pools) {
-    try {
-      const index = await pack.getIndex({ fields: ["system.rarity", "type"] });
-      for (const e of index) if (e.system?.rarity === rarity && ["equipment", "consumable", "weapon", "tool", "loot"].includes(e.type)) hits.push(e.uuid);
-    } catch { /* skip */ }
-    if (hits.length > 400) break;
-  }
-  if (!hits.length) return null;
-  return fromUuid(hits[Math.floor(Math.random() * hits.length)]);
 }
 
 /** A player's or GM's decision on an event card. */

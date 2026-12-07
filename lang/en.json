@@ -45,6 +45,7 @@
       "dispatches": "Dispatches",
       "trade": "Trade",
       "routes": "Trade Routes",
+      "quests": "Quest Board",
       "history": "History"
     },
     "Stat": {
@@ -351,7 +352,8 @@
       "scrying": "Live view",
       "upkeep": "Upkeep {v} GP a turn",
       "workers": "{v} workers (beds, food and wages)",
-      "tradeRoutes": "handles {v} trade routes"
+      "tradeRoutes": "handles {v} trade routes",
+      "questBoard": "Quest board level +{v}"
     },
     "Advance": {
       "Title": "Bastion turn",
@@ -610,6 +612,16 @@
         "Fair": "Fair (a little cheaper)",
         "Thrifty": "Thrifty (cheaper)",
         "Dmg": "DMG prices"
+      },
+      "QuestsEachTurn": {
+        "Name": "Roll for quests every turn",
+        "Hint": "An Adventurers' Guild's board is rolled again at the end of every Bastion turn (offers nobody took are replaced). Off: the GM rolls with the button on the Quest Board tab."
+      },
+      "Places": {
+        "Name": "Place list",
+        "Hint": "Every place of the list (towns and cities of Faerûn) is offered as a settlement to trade with and send quests to. A place counts as marked when a map note with its name stands on a scene; the GM is asked to mark one when it is used and isn't. Random requests and quests only go to places marked on the Bastion's own map. Off: only the GM's list and map notes.",
+        "Faerun": "Faerûn",
+        "Off": "Off"
       }
     },
     "SelfTest": {
@@ -975,7 +987,8 @@
       "Source": {
         "home": "the Bastion's settlement",
         "gm": "added by the GM",
-        "map": "on the map"
+        "map": "on the map",
+        "faerun": "from the place list"
       },
       "Seek": "Seek a trade route here: the party travels there to negotiate, and the GM signs",
       "SeekShort": "Seek a route",
@@ -984,6 +997,147 @@
       "FlowCoin": "sends {goods}, paid in gold",
       "FlowFood": "pays gold for {goods}",
       "QuestFailed": "The route to {name} is being negotiated, but Dxcufgb's Quest Log couldn't add its quest (see the console)."
+    },
+    "Quests": {
+      "Title": "Quest board",
+      "Roll": "Roll for quests",
+      "RollConfirm": "Offers nobody has taken leave the board and new quests are rolled. Quests the party took stay. Roll?",
+      "Rolled": "{n} quest(s) on the board.",
+      "NeedGuild": "Quests need an Adventurers' Guild: plan one on the Projects tab.",
+      "Siege": "Nobody posts quests while the Bastion is under siege.",
+      "None": "No quests on the board.",
+      "Sum": "Guild level {level} · {offered} offered · {taken} taken",
+      "LastRoll": "Last roll: turn {turn}, {n} quest(s)",
+      "Odds": "Bastion size {size}% · {slots} places, {pct}% each · none {none}%, 1–3 {few}%, 4–5 {some}%, 6+ {many}%",
+      "TakenTotal": "Taken",
+      "From": "from {giver}",
+      "PlaceTown": "{name}, {n} miles",
+      "PlaceWild": "{name}, {n} miles {dir}",
+      "ItemChance": "{pct}% chance of an item",
+      "NotPinned": "not on a map yet",
+      "State": {
+        "offered": "offered until turn {turn}",
+        "accepted": "taken on turn {turn}"
+      },
+      "Col": {
+        "difficulty": "Difficulty",
+        "miles": "Miles",
+        "reward": "Gold",
+        "item": "Item"
+      },
+      "Difficulty": {
+        "trivial": "Trivial",
+        "easy": "Easy",
+        "moderate": "Moderate",
+        "hard": "Hard",
+        "deadly": "Deadly"
+      },
+      "Rarity": {
+        "common": "common",
+        "uncommon": "uncommon",
+        "rare": "rare",
+        "veryRare": "very rare",
+        "legendary": "legendary"
+      },
+      "Dir": {
+        "N": "north",
+        "NE": "north-east",
+        "E": "east",
+        "SE": "south-east",
+        "S": "south",
+        "SW": "south-west",
+        "W": "west",
+        "NW": "north-west"
+      },
+      "Type": {
+        "escort": "Escort",
+        "fetch": "Fetch an order",
+        "deliver": "Delivery",
+        "bountyBeast": "Beast bounty",
+        "bountyOutlaw": "Outlaw bounty",
+        "findItem": "Lost item",
+        "rescue": "Rescue",
+        "clearLair": "Clear a lair",
+        "guard": "Guard duty",
+        "investigate": "Investigation",
+        "scout": "Scouting",
+        "heirloom": "Heirloom",
+        "gather": "Gathering",
+        "message": "Message"
+      },
+      "Accept": "Take this quest",
+      "Decline": "Turn it down",
+      "Abandon": "Give up the quest",
+      "AbandonConfirm": "Give up “{title}”? It counts as failed.",
+      "AbandonedLine": "The party gave up the quest.",
+      "Complete": "Quest completed",
+      "CompleteHint": "The item, if the quest turns one up, is rolled now from the item compendiums.",
+      "Fail": "Quest failed",
+      "FailConfirm": "Mark “{title}” as failed? Nothing is paid.",
+      "Remove": "Remove from the board",
+      "RemoveConfirm": "Remove “{title}” from the board? Nothing is paid.",
+      "ShowPin": "Show its pin on the map",
+      "PinIt": "Pin its place on a map (GM only)",
+      "Taken": "Quest taken: {title}.",
+      "TakenLog": "Quest taken: {title}. It is in the Quest Log.",
+      "Done": "Quest completed: {title}.",
+      "Gone": "That quest is no longer on the board.",
+      "WrongState": "That can't be done to the quest now.",
+      "GoldLabel": "Gold",
+      "GoldToLabel": "The gold goes to",
+      "GoldToOwners": "The owners, in equal shares ({n})",
+      "GoldToTreasury": "The Bastion's treasury",
+      "ItemToLabel": "If an item turns up ({pct}% chance), it goes to",
+      "Vault": "The Bastion's vault",
+      "GoldOwners": "{gold} to the owners: {shares}.",
+      "GoldTreasury": "{gold} into the treasury.",
+      "ItemTo": "An item ({rarity}): {item}, given to {name}.",
+      "ItemVault": "An item ({rarity}): {item}, put in the vault.",
+      "ItemNone": "An item ({rarity}) is owed, but the item compendiums have none: the GM chooses one.",
+      "NoItem": "No item this time.",
+      "CardTitle": "Quest board: {name}",
+      "CardSome": "{n} quest(s) posted on the board.",
+      "CardNone": "Nobody posted a quest this time.",
+      "Ended": {
+        "completed": "Quest completed: {title}",
+        "failed": "Quest failed: {title}"
+      },
+      "Tag": "Bastion quest",
+      "Travel": "Travel to {place}",
+      "Giver": "Giver",
+      "Where": "Where",
+      "Bastion": "Bastion",
+      "Folder": "Bastion Quests",
+      "PinName": "Quest: {title}",
+      "PinTitle": "Place a quest pin",
+      "PinHint": "This place isn't on any map yet. Choose the scene it belongs on and go there, then place the pin (only the GM sees it).",
+      "NoPoint": "No point was picked.",
+      "GoldShare": "{name} {gold}"
+    },
+    "Places": {
+      "PinTitle": "Place on a map",
+      "PinHint": "This place isn't on any map yet. Pick a scene, go there, then click where it stands.",
+      "MarkHint": "This settlement isn't marked on any map yet. Pick the scene where it stands, go there and click its spot: a map note marks it from then on.",
+      "MarkHintScene": "This settlement isn't marked on the Bastion's map ({scene}) yet, so its distance can't be measured. Go to the scene where it stands and click its spot: a map note marks it from then on. Mark it on {scene} to measure the distance.",
+      "NoScene": "Pick a scene first.",
+      "Pinned": "{name} is on the map.",
+      "Gone": "What was being placed is gone.",
+      "Scene": "Scene",
+      "GoScene": "Go to scene",
+      "Location": "Location",
+      "PinOn": "Place it on {scene}:",
+      "PickPin": "Pick the spot",
+      "FromList": "From the place list",
+      "NotFromList": "(type a name instead)",
+      "ListHint": "A place from the list that isn't on the Bastion's map yet is marked there first, and its distance measured.",
+      "NotOnMap": "not marked yet",
+      "NotOnThisMap": "not on the Bastion's map",
+      "Unmarked": "Not on the Bastion's map",
+      "MilesIfAway": "Miles, for a place not on the Bastion's map",
+      "RequestHint": "A place not on the Bastion's map is marked first; if it stays off that map, the miles above are its distance.",
+      "NeedMiles": "How far away is it? Give the distance in miles.",
+      "WizardHint": "Type or pick a name from the place list: its size is filled in, and once it is marked on this map its distance is measured (you are asked to mark it when it isn't).",
+      "WrongScene": "This place goes on {scene}, the Bastion's map: pick its spot there."
     },
     "Save": "Save",
     "Impossible": "Can't be built here ({n})",

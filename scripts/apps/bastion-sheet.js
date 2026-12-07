@@ -19,16 +19,23 @@ import { syncLayout } from "../core/layout.js";
 import { buildMap, viewMap, mapScene } from "../map.js";
 import { quoteDispatch, orderCount } from "../core/dispatch.js";
 import { partyDistance } from "../marker.js";
-import { facilitiesPage, systemFacilityCatalog, tradeRoutesPage } from "./facilities-page.js";
+import { facilitiesPage, systemFacilityCatalog, tradeRoutesPage, questsPage } from "./facilities-page.js";
 import { tradeSettlements } from "../trade.js";
+import { PLACES, ensurePlaceMarked, placeDistance, placeOptions } from "../gazetteer.js";
 import { routesOf } from "../core/trade.js";
+import { questsOf, boardLevel } from "../core/quests.js";
+import { rewardText, showQuestPin } from "../quests.js";
+import { QuestPinApp } from "./quest-pin.js";
 import { openCodex } from "./codex-page.js";
 import { activeEffects, isInside } from "../core/effects.js";
+
+/** A translation as HTML text (escaped after formatting): for the dialogs built from strings. */
+const tx = (key, data) => escapeHTML(t(key, data));
 import { BastionEffectsApp, describeChange } from "./effects-app.js";
 
 const { ApplicationV2, HandlebarsApplicationMixin, DialogV2 } = foundry.applications.api;
 
-const TABS = ["overview", "stats", "defense", "facilities", "projects", "dispatches", "trade", "routes", "history"];
+const TABS = ["overview", "stats", "defense", "facilities", "projects", "dispatches", "trade", "routes", "quests", "history"];
 const STAT_KEYS = ["accessibility", "concealment", "security", "prosperity", "renown", "comfort"];
 
 /**
@@ -130,7 +137,11 @@ export class BastionSheet extends HandlebarsApplicationMixin(ApplicationV2) {
       tradeSeek: BastionSheet.#onTradeSeek,
       settlementEdit: BastionSheet.#onSettlementEdit,
       settlementRemove: BastionSheet.#onSettlementRemove,
-      addFacility: BastionSheet.#onAddFacility
+      addFacility: BastionSheet.#onAddFacility,
+      rollQuests: BastionSheet.#onRollQuests,
+      questOp: BastionSheet.#onQuestOp,
+      questEnd: BastionSheet.#onQuestEnd,
+      questPin: BastionSheet.#onQuestPin
     }
   };
 
@@ -163,7 +174,9 @@ export class BastionSheet extends HandlebarsApplicationMixin(ApplicationV2) {
 
     // Trade routes need a Trading Post: players see the tab once there is one (or a route); the GM always does.
     const routesOn = isGM || (stats.trade?.capacity ?? 0) > 0 || routesOf(record).length > 0;
-    const tabKeys = TABS.filter(k => k !== "routes" || routesOn);
+    // The Quest Board needs an Adventurers' Guild: players see the tab once there is one (or a quest); the GM always does.
+    const questsOn = isGM || boardLevel(stats) > 0 || questsOf(record).length > 0;
+    const tabKeys = TABS.filter(k => (k !== "routes" || routesOn) && (k !== "quests" || questsOn));
     if (!tabKeys.includes(this.tab)) this.tab = "overview";
     const c = {
       embedded: !!this.embedded,
@@ -243,6 +256,7 @@ export class BastionSheet extends HandlebarsApplicationMixin(ApplicationV2) {
       c.collapsed = Object.fromEntries([...collapsedSections()].map(k => [k, true]));
     }
     if (this.tab === "routes") c.routes = tradeRoutesPage({ record, stats, R, mine, settlements: tradeSettlements(record) });
+    if (this.tab === "quests") c.quests = questsPage({ record, stats, R, C, mine });
 
     /* Projects */
     const crew = crewStatus(record, stats);
@@ -844,24 +858,49 @@ export class BastionSheet extends HandlebarsApplicationMixin(ApplicationV2) {
     if (res?.ok) announceRoute(res, place.name);
   }
 
-  /** The GM adds a settlement to trade with, or edits one: name, distance in miles, size. */
+  /**
+   * The GM adds a settlement to trade with, or edits one: name, distance in miles, size. A place from the place list
+   * fills name and size; the GM is asked to mark it on the Bastion's map when it isn't, and its distance is measured there.
+   */
   static async #onSettlementEdit(event, target) {
     if (!game.user.isGM) return;
     const id = target.closest("[data-id]")?.dataset.id || "";
     const record = getRecord(getEntry(this.entryId));
     const cur = record?.settlements?.[id] ?? { name: "", distance: 20, size: "village" };
     const { SETTLEMENT_SIZES } = await import("../data/location.js");
+    const listed = PLACES.size && setting("places") !== "off";
     const content = `<div class="dxpb-plan">
-      <label>${t("Trade.SettlementNameLabel")}<input type="text" name="name" value="${escapeHTML(cur.name)}" required autofocus></label>
-      <label>${t("Trade.DistanceLabel")}<input type="number" name="distance" min="0" step="1" value="${Number(cur.distance) || 0}"></label>
-      <label>${t("Trade.SizeLabel")}<select name="size">${Object.entries(SETTLEMENT_SIZES)
+      ${listed ? `<label>${tx("Places.FromList")}<select name="place"><option value="">${tx("Places.NotFromList")}</option>${placeOptions()}</select></label>` : ""}
+      <label>${tx("Trade.SettlementNameLabel")}<input type="text" name="name" value="${escapeHTML(cur.name)}" required autofocus></label>
+      <label>${tx("Trade.DistanceLabel")}<input type="number" name="distance" min="0" step="1" value="${Number(cur.distance) || 0}"></label>
+      <label>${tx("Trade.SizeLabel")}<select name="size">${Object.entries(SETTLEMENT_SIZES)
         .map(([k, v]) => `<option value="${k}" ${k === cur.size ? "selected" : ""}>${v.label}</option>`).join("")}</select></label>
-      <p class="dxpb-muted">${t("Trade.SettlementHint")}</p></div>`;
+      <p class="dxpb-muted">${tx("Trade.SettlementHint")}${listed ? ` ${tx("Places.ListHint")}` : ""}</p></div>`;
     const result = await DialogV2.prompt({
       window: { title: t(id ? "Trade.EditSettlement" : "Trade.AddSettlement") }, content,
+      // Picking a place fills its name and size (and its distance, when it is already marked on the Bastion's map).
+      render: (ev, dialog) => {
+        const form = (dialog.element ?? dialog).querySelector?.("form");
+        form?.elements.place?.addEventListener("change", e => {
+          const place = PLACES.get(String(e.currentTarget.value).replace(/^faerun:/, ""));
+          if (!place) return;
+          form.elements.name.value = place.name;
+          if (SETTLEMENT_SIZES[place.size]) form.elements.size.value = place.size;
+          const d = placeDistance(record, place.id);
+          if (d !== null) form.elements.distance.value = d;
+        });
+      },
       ok: { label: t("Save"), callback: (ev, button) => new foundry.applications.ux.FormDataExtended(button.form).object }
     }).catch(() => null);
     if (!result) return;
+    const placeId = String(result.place ?? "").replace(/^faerun:/, "");
+    delete result.place;
+    if (PLACES.has(placeId)) {
+      // A place from the list is used: it should stand on the Bastion's map, where its distance is measured.
+      await ensurePlaceMarked(placeId, { sceneUuid: record.marker?.sceneUuid ?? null });
+      const d = placeDistance(getRecord(getEntry(this.entryId)), placeId);
+      if (d !== null) result.distance = d;
+    }
     await BastionSheet.#run("saveSettlement", { entryId: this.entryId, settlement: { ...result, id: id || undefined } });
   }
 
@@ -872,30 +911,130 @@ export class BastionSheet extends HandlebarsApplicationMixin(ApplicationV2) {
     const place = getRecord(getEntry(this.entryId))?.settlements?.[id];
     if (!place) return;
     const ok = await DialogV2.confirm({ window: { title: t("Trade.RemoveSettlement") },
-      content: `<p>${t("Trade.RemoveConfirm", { name: escapeHTML(place.name) })}</p>` });
+      content: `<p>${tx("Trade.RemoveConfirm", { name: place.name })}</p>` });
     if (ok) await BastionSheet.#run("removeSettlement", { entryId: this.entryId, id });
   }
 
-  /** The GM has a settlement ask for a route now. */
+  /**
+   * The GM has a settlement ask for a route now. Every place of the place list can be chosen: one not marked on the
+   * Bastion's map is marked first (the GM is asked to), else the miles typed in are its distance.
+   */
   static async #onTradeRequest() {
     if (!game.user.isGM) return;
-    const record = getRecord(getEntry(this.entryId));
+    let record = getRecord(getEntry(this.entryId));
     const { tradeCandidates } = await import("../core/trade.js");
     const { TRADE_GOODS } = await import("../data/tables.js");
     if (!(statsFor(record).stats.trade?.capacity > 0)) return ui.notifications.warn(t("Trade.NeedPost"));
-    const list = tradeCandidates(record, tradeSettlements(record), { ...rules(), tradeMaxMiles: Infinity });
+    const list = tradeCandidates(record, tradeSettlements(record), { ...rules(), tradeMaxMiles: Infinity }, { unknown: true });
     if (!list.length) return ui.notifications.warn(t("Trade.NoSettlement"));
+    const known = s => s.distance !== null && s.distance !== undefined;
+    const option = s => `<option value="${escapeHTML(s.key)}">${escapeHTML(s.name)} (${known(s) ? `${s.distance} mi`
+      : tx(s.marked ? "Places.NotOnThisMap" : "Places.NotOnMap")})</option>`;
+    const near = list.filter(known);
+    const away = list.filter(s => !known(s));
     const content = `<div class="dxpb-plan">
-      <label>${t("Trade.Settlement")}<select name="key">${list.map(s => `<option value="${escapeHTML(s.key)}">${escapeHTML(s.name)} (${s.distance} mi)</option>`).join("")}</select></label>
-      <label>${t("Trade.GoodsLabel")}<select name="goods"><option value="">${t("Trade.GoodsRandom")}</option>${Object.keys(TRADE_GOODS)
-        .map(k => `<option value="${k}">${t(`Trade.Goods.${k}`)}</option>`).join("")}</select></label>
-      <p class="dxpb-muted">${t("Trade.NewRequestHint")}</p></div>`;
+      <label>${tx("Trade.Settlement")}<select name="key">${near.map(option).join("")}${away.length
+        ? `<optgroup label="${escapeHTML(t("Places.Unmarked"))}">${away.map(option).join("")}</optgroup>` : ""}</select></label>
+      <label>${tx("Places.MilesIfAway")}<input type="number" name="distance" min="0" step="1" value="30"></label>
+      <label>${tx("Trade.GoodsLabel")}<select name="goods"><option value="">${tx("Trade.GoodsRandom")}</option>${Object.keys(TRADE_GOODS)
+        .map(k => `<option value="${k}">${tx(`Trade.Goods.${k}`)}</option>`).join("")}</select></label>
+      <p class="dxpb-muted">${tx("Trade.NewRequestHint")} ${tx("Places.RequestHint")}</p></div>`;
     const result = await DialogV2.prompt({
       window: { title: t("Trade.NewRequest") }, content,
       ok: { label: t("Trade.NewRequest"), callback: (ev, button) => new foundry.applications.ux.FormDataExtended(button.form).object }
     }).catch(() => null);
     if (!result?.key) return;
-    await BastionSheet.#run("requestTradeRoute", { entryId: this.entryId, key: result.key, goods: result.goods || undefined });
+    let distance;
+    const chosen = list.find(s => s.key === result.key);
+    if (chosen && !known(chosen)) {
+      if (chosen.source === "faerun") {
+        await ensurePlaceMarked(chosen.id, { sceneUuid: record.marker?.sceneUuid ?? null });
+        record = getRecord(getEntry(this.entryId));
+        distance = placeDistance(record, chosen.id) ?? undefined;
+      }
+      if (distance === undefined) distance = result.distance;
+    }
+    await BastionSheet.#run("requestTradeRoute", { entryId: this.entryId, key: result.key, goods: result.goods || undefined, distance });
+  }
+
+  /** The GM rolls the Adventurers' Guild's board: offers nobody took are replaced. */
+  static async #onRollQuests() {
+    if (!game.user.isGM) return;
+    const record = getRecord(getEntry(this.entryId));
+    if (questsOf(record, ["offered"]).length) {
+      const ok = await DialogV2.confirm({ window: { title: t("Quests.Roll") }, content: `<p>${tx("Quests.RollConfirm")}</p>` });
+      if (!ok) return;
+    }
+    const res = await BastionSheet.#run("rollQuests", { entryId: this.entryId });
+    if (res?.ok) ui.notifications.info(res.count ? t("Quests.Rolled", { n: res.count }) : t("Quests.CardNone"));
+  }
+
+  /** Owners take a quest, turn one down or give one up. */
+  static async #onQuestOp(event, target) {
+    const questId = target.closest("[data-quest]")?.dataset.quest;
+    const op = target.dataset.op;
+    if (!questId || !op) return;
+    const quest = getRecord(getEntry(this.entryId))?.quests?.[questId];
+    if (op === "abandon" && quest) {
+      const ok = await DialogV2.confirm({ window: { title: t("Quests.Abandon") },
+        content: `<p>${tx("Quests.AbandonConfirm", { title: quest.title })}</p>` });
+      if (!ok) return;
+    }
+    const res = await BastionSheet.#run("questOp", { entryId: this.entryId, questId, op });
+    if (res?.ok && op === "accept") ui.notifications.info(t(res.questId ? "Quests.TakenLog" : "Quests.Taken", { title: quest?.title ?? "" }));
+  }
+
+  /**
+   * The GM ends a quest. Completed: how much gold and where it goes (the owners in equal shares, or the treasury),
+   * and who gets the item if the quest turns one up (a character, or the vault). Failed or removed: a confirmation.
+   */
+  static async #onQuestEnd(event, target) {
+    if (!game.user.isGM) return;
+    const questId = target.closest("[data-quest]")?.dataset.quest;
+    const outcome = target.dataset.op;
+    const record = getRecord(getEntry(this.entryId));
+    const quest = record?.quests?.[questId];
+    if (!quest) return;
+    if (outcome !== "completed") {
+      const ok = await DialogV2.confirm({ window: { title: t(outcome === "failed" ? "Quests.Fail" : "Quests.Remove") },
+        content: `<p>${tx(outcome === "failed" ? "Quests.FailConfirm" : "Quests.RemoveConfirm", { title: quest.title })}</p>` });
+      if (ok) await BastionSheet.#run("endQuest", { entryId: this.entryId, questId, outcome });
+      return;
+    }
+    const actors = ownerActors(record);
+    const itemRow = quest.reward?.itemChance ? `<label>${tx("Quests.ItemToLabel", { pct: quest.reward.itemChance })}<select name="itemTo">
+        <option value="vault">${tx("Quests.Vault")}</option>${actors.map(a => `<option value="${a.id}">${escapeHTML(a.name)}</option>`).join("")}</select></label>` : "";
+    const content = `<div class="dxpb-plan"><p><strong>${escapeHTML(quest.title)}</strong><br><span class="dxpb-muted">${escapeHTML(rewardText(quest))}</span></p>
+      <label>${tx("Quests.GoldLabel")}<input type="number" name="gold" min="0" step="1" value="${Number(quest.reward?.gold) || 0}"></label>
+      <label>${tx("Quests.GoldToLabel")}<select name="goldTo"><option value="owners">${tx("Quests.GoldToOwners", { n: actors.length })}</option>
+        <option value="treasury">${tx("Quests.GoldToTreasury")}</option></select></label>${itemRow}
+      <p class="dxpb-muted">${tx("Quests.CompleteHint")}</p></div>`;
+    const result = await DialogV2.prompt({
+      window: { title: t("Quests.Complete") }, content,
+      ok: { label: t("Quests.Complete"), icon: "fa-solid fa-trophy", callback: (ev, button) => new foundry.applications.ux.FormDataExtended(button.form).object }
+    }).catch(() => null);
+    if (!result) return;
+    const res = await BastionSheet.#run("endQuest", { entryId: this.entryId, questId, outcome: "completed",
+      gold: result.gold, goldTo: result.goldTo, itemTo: result.itemTo ?? "vault" });
+    if (res?.ok) ui.notifications.info(t("Quests.Done", { title: quest.title }));
+  }
+
+  /** The GM shows a quest's pin on its map, or pins it: found on a map at once, else by hand (the pin dialog). */
+  static async #onQuestPin(event, target) {
+    if (!game.user.isGM) return;
+    const questId = target.closest("[data-quest]")?.dataset.quest;
+    const record = getRecord(getEntry(this.entryId));
+    const quest = record?.quests?.[questId];
+    if (!quest) return;
+    if (quest.pin && await showQuestPin(quest)) return;
+    const { findQuestPoint } = await import("../quests.js");
+    const point = findQuestPoint(record, quest);
+    if (point) {
+      const res = await BastionSheet.#run("pinQuest", { entryId: this.entryId, questId, ...point });
+      if (res?.ok) await showQuestPin({ ...quest, pin: res.pin });
+      return;
+    }
+    QuestPinApp.open(this.entryId, questId);
   }
 
   /** Gives one of the system's facilities an order (the system's own dialog). */

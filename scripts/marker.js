@@ -37,7 +37,8 @@ export function sceneDistance(scene, a, b) {
 export function settlementsNear(scene, point) {
   if (!scene) return [];
   return scene.notes.contents
-    .filter(n => !n.getFlag(MODULE_ID, "bastion"))
+    // Bastion markers and quest pins are no settlements.
+    .filter(n => !n.getFlag(MODULE_ID, "bastion") && !n.getFlag(MODULE_ID, "questPin"))
     .map(n => ({ id: n.id, name: n.text || n.entry?.name || t("Unnamed"), x: n.x, y: n.y,
       distance: sceneDistance(scene, point, n) }))
     .sort((a, b) => a.distance - b.distance);
@@ -68,17 +69,21 @@ export function partyDistance(record) {
 /**
  * Lets the GM click a point on the currently viewed scene. Resolves to { sceneUuid, x, y } or null (Escape / right-click).
  */
-export function pickPoint() {
+export function pickPoint({ signal } = {}) {
   return new Promise((resolve) => {
-    if (!canvas?.ready) return resolve(null);
+    if (!canvas?.ready || signal?.aborted) return resolve(null);
     ui.notifications.info(t("Wizard.ClickMap"));
     const view = canvas.app.view;
     const finish = (value) => {
       view.removeEventListener("pointerdown", onDown, true);
       document.removeEventListener("keydown", onKey, true);
       document.body.classList.remove("dxpb-picking");
+      signal?.removeEventListener("abort", onAbort);
       resolve(value);
     };
+    // The window that asked was closed: stop picking.
+    const onAbort = () => finish(null);
+    signal?.addEventListener("abort", onAbort);
     const onDown = (event) => {
       event.preventDefault();
       event.stopPropagation();

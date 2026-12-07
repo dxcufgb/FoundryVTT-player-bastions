@@ -17,17 +17,20 @@
  *   .mapBuilt (entry, scene, plan), .mapLookChanged ({entryId}), .postTurn ({entryId, report, event}),
  *   .restCounted ({entryId, counted, rests, completed, layoutChanged, turnDue}) with the long-rest clock,
  *   .bastionDeleted ({entryId, name}) just before a Bastion is deleted,
- *   .projectFinished ({entryId, projectId (null for Finish all), completed, layoutChanged}) when the GM finishes projects at once.
+ *   .projectFinished ({entryId, projectId (null for Finish all), completed, layoutChanged}) when the GM finishes projects at once,
+ *   .placeMarked ({placeId, sceneId, noteId}) when the GM marks a place of the place list on a map.
  */
 import { queueEffectsSync } from "./bastion-effects.js";
 import { BastionEffectsApp } from "./apps/effects-app.js";
 import { MODULE_ID, t, isResponsibleGM, clearCaches, rules, setting, SECONDS_PER_DAY, escapeHTML, clockMode, catalog } from "./util.js";
 import { registerSocket, request } from "./socket.js";
-import { registerDebugRecorder, crumb } from "./debug-recorder.js";
+import { registerDebugRecorder, crumb, ownId } from "./debug-recorder.js";
 import { debugSnapshot } from "./debug-snapshot.js";
 import { ACTIONS } from "./actions.js";
 import { allBastions, getEntry, getRecord, bastionForActor, isBastionEntry, ownerActors, canAct } from "./store.js";
 import { statsFor } from "./context.js";
+import { FAERUN_PLACES } from "./data/faerun.js";
+import { autoMarkPlaces, queueAutoMark, invalidatePlaces, ensurePlaceMarked, markPlace, placeMarks } from "./gazetteer.js";
 import { BastionSheet } from "./apps/bastion-sheet.js";
 import { registerBastionTab, syncBastionNames } from "./apps/bastion-tab.js";
 import { FoundingWizard } from "./apps/wizard.js";
@@ -37,7 +40,7 @@ import { runTurn, running } from "./turn-runner.js";
 import { buildMap, viewMap, planFor, registerMapHooks } from "./map.js";
 import { applyEvent } from "./events.js";
 import { holdout } from "./core/siege.js";
-import { FORCES, EVENTS } from "./data/tables.js";
+import { FORCES, EVENTS, QUEST_TYPES } from "./data/tables.js";
 import * as engine from "./core/index.js";
 import { registerQuench, runSelfTests } from "./tests/quench.js";
 import { registerSystemRulesSetting, postSystemRulesNotice, bindSystemRulesCard } from "./system-rules.js";
@@ -63,6 +66,18 @@ function registerSettings() {
   });
   game.settings.register(MODULE_ID, "payAsYouBuild", {
     name: "DXPB.Settings.PayAsYouBuild.Name", hint: "DXPB.Settings.PayAsYouBuild.Hint", scope: "world", config: true, type: Boolean, default: false
+  });
+  game.settings.register(MODULE_ID, "questsEachTurn", {
+    name: "DXPB.Settings.QuestsEachTurn.Name", hint: "DXPB.Settings.QuestsEachTurn.Hint", scope: "world", config: true, type: Boolean, default: false
+  });
+  game.settings.register(MODULE_ID, "places", {
+    name: "DXPB.Settings.Places.Name", hint: "DXPB.Settings.Places.Hint", scope: "world", config: true, type: String, default: "faerun",
+    choices: { faerun: "DXPB.Settings.Places.Faerun", off: "DXPB.Settings.Places.Off" },
+    onChange: () => { invalidatePlaces(); queueAutoMark(); refreshAll(); }
+  });
+  // Which map note marks which place of the place list (gazetteer.js): { <placeId>: { sceneId, noteId } }.
+  game.settings.register(MODULE_ID, "placeMarks", {
+    scope: "world", config: false, type: Object, default: {}, onChange: () => invalidatePlaces()
   });
   game.settings.register(MODULE_ID, "buildPace", {
     name: "DXPB.Settings.BuildPace.Name", hint: "DXPB.Settings.BuildPace.Hint", scope: "world", config: true, type: String, default: "adventure",
@@ -358,6 +373,13 @@ function onInit() {
     runTurn: (entryId, opts) => runTurn(getEntry(entryId), opts),
     runSelfTests: () => runSelfTests(),
     ownerActors: (entryId) => ownerActors(getRecord(getEntry(entryId))),
+    /** The place list (Faerûn's): every place, where each is marked, and marking one (GM). */
+    places: {
+      list: FAERUN_PLACES,
+      marks: (placeId) => placeMarks(placeId).map(h => ({ sceneId: h.scene.id, noteId: h.note.id })),
+      ensureMarked: (placeId, opts) => ensurePlaceMarked(placeId, opts),
+      mark: (placeId, point) => markPlace(placeId, point)
+    },
     core: engine
   };
   if (mod) mod.api = api;
@@ -374,6 +396,10 @@ function onReady() {
   if (isResponsibleGM()) for (const entry of allBastions()) syncBastionNames(entry);
   // Bastion effects on the characters inside (bastion-effects.js).
   queueEffectsSync();
+  // Places of the place list whose names are already on a map mark themselves; notes are matched again when they change.
+  autoMarkPlaces().catch(err => console.warn(`${MODULE_ID} | place marks`, err));
+  // A note without text takes its name from its journal entry: renaming the entry can mark (or unmark) a place too.
+  for (const hook of ["createNote", "updateNote", "deleteNote", "createScene", "deleteScene", "updateJournalEntry"]) Hooks.on(hook, () => queueAutoMark());
 }
 
 /**
@@ -402,6 +428,14 @@ function registerDebugCrumbs() {
   const routeCrumb = (entry, r) => ({ docId: id(entry), kind: r?.kind ?? null, state: r?.state ?? null, ended: r?.ended ?? null,
     quest: !!r?.questId });
   for (const name of ["tradeRouteRequested", "tradeRouteAccepted", "tradeRouteSigned", "tradeRouteEnded"]) on(name, routeCrumb);
+  on("questsRolled", (entry, r) => ({ docId: id(entry), count: Number(r?.count) || 0, removed: Number(r?.removed) || 0,
+    odds: Math.round((Number(r?.odds) || 0) * 100), scale: Math.round((Number(r?.scale) || 0) * 100) }));
+  const questCrumb = (entry, q) => ({ docId: id(entry), type: ownId(q?.type, QUEST_TYPES),
+    difficulty: ownId(q?.difficulty, ["trivial", "easy", "moderate", "hard", "deadly"]), state: ownId(q?.state, ["accepted", "ended"]),
+    outcome: ownId(q?.outcome, ["declined", "completed", "failed", "lapsed", "removed"]), pinned: !!q?.pin, quest: !!q?.questId });
+  for (const name of ["questAccepted", "questEnded"]) on(name, questCrumb);
+  on("placeMarked", ({ placeId, sceneId, noteId } = {}) => ({ placeId: ownId(placeId, FAERUN_PLACES.map(p => p.id)),
+    sceneId: sceneId ?? null, noteId: noteId ?? null }));
   Hooks.once("ready", () => crumb("module.ready", { responsibleGM: isResponsibleGM(), bastions: allBastions().length, clock: clockMode() }));
 }
 

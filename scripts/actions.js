@@ -17,6 +17,9 @@ import { canTakeFacility } from "./core/sections.js";
 import { transitionRoute, canAcceptRoute, makeRequest, tradeCandidates, cleanSettlement, rememberSize } from "./core/trade.js";
 import { tradeSettlements, createRouteQuest, closeRouteQuest } from "./trade.js";
 import { cleanEffect } from "./core/effects.js";
+import { transitionQuest, rollItem, splitGold } from "./core/quests.js";
+import { rollQuestsFor, findQuestPoint, placeQuestPin, removeQuestPin, createQuestLogQuest, closeQuestLogQuest, postQuestEnded } from "./quests.js";
+import { randomMagicItem } from "./items.js";
 
 /**
  * GM-side actions. Every handler gets (data, user) and re-checks the user's rights, because players reach them over
@@ -154,6 +157,8 @@ export const ACTIONS = {
       if (other) { others.set(other.id, other); continue; }
       if (actor.type === "character" && actor.system?.bastion?.name === record.name) await actor.update({ "system.bastion.name": "" });
     }
+    // The quests' GM-only pins (their notes and hidden journal entries) go with the Bastion.
+    for (const quest of Object.values(record.quests ?? {})) await removeQuestPin(quest?.pin);
     await entry.delete();
     const { syncBastionNames } = await import("./apps/bastion-tab.js");
     for (const other of others.values()) await syncBastionNames(other);
@@ -417,19 +422,160 @@ export const ACTIONS = {
     return { ok: true };
   },
 
-  /** The GM makes a settlement ask for a route now (key from tradeSettlements; goods optional, else rolled). Needs a Trading Post. */
-  async requestTradeRoute({ entryId, key, goods }, user) {
+  /**
+   * The GM makes a settlement ask for a route now (key from tradeSettlements; goods optional, else rolled). Needs a
+   * Trading Post. A place whose distance isn't known (not on the Bastion's map) takes `distance` (miles) from the GM.
+   */
+  async requestTradeRoute({ entryId, key, goods, distance }, user) {
     gmOnly(user);
     const { entry, record } = load(entryId);
     const { stats } = statsFor(record);
     if (stats.trade.capacity <= 0) return { ok: false, reason: t("Trade.NeedPost") };
-    const settlement = tradeCandidates(record, tradeSettlements(record), { ...rules(), tradeMaxMiles: Infinity }).find(s => s.key === key);
+    let settlement = tradeCandidates(record, tradeSettlements(record), { ...rules(), tradeMaxMiles: Infinity }, { unknown: true })
+      .find(s => s.key === key);
     if (!settlement) return { ok: false, reason: t("Trade.NoSettlement") };
+    if (settlement.distance === null || settlement.distance === undefined) {
+      // No distance and none given (a blank field is none; 0 is a distance).
+      if (distance === null || distance === undefined || String(distance).trim() === "") return { ok: false, reason: t("Places.NeedMiles") };
+      const miles = Number(distance);
+      if (!Number.isFinite(miles) || miles < 0) return { ok: false, reason: t("Places.NeedMiles") };
+      settlement = { ...settlement, distance: Math.min(5000, Math.round(miles)) };
+    }
     const id = randomId();
     const route = makeRequest(settlement, stats, rules(), { turn: record.turn?.number ?? 0, id, goods });
     await patchRecord(entry, { [`tradeRoutes.${id}`]: route, ...rememberSize(structuredClone(record), route) });
     Hooks.callAll(`${MODULE_ID}.tradeRouteRequested`, entry, route);
     return { ok: true, routeId: id };
+  },
+
+  /** The GM rolls the Adventurers' Guild's board for quests (core/quests.js rollBoard, quests.js rollQuestsFor). */
+  async rollQuests({ entryId }, user) {
+    gmOnly(user);
+    const { entry } = load(entryId);
+    return rollQuestsFor(entry);
+  },
+
+  /**
+   * Owners take a quest from the board (accept), turn one down (decline) or give one up (abandon: it fails). A taken
+   * quest gets a Quest Log quest (when that module is active) and a GM-only pin on the map; when its place can't be
+   * found on a map the GM is asked to place the pin by hand.
+   */
+  async questOp({ entryId, questId, op }, user) {
+    const { entry, record } = load(entryId);
+    ownerOnly(record, user);
+    if (!["accept", "decline", "abandon"].includes(op)) return { ok: false, reason: "Unknown quest operation" };
+    const quest = record.quests?.[questId];
+    if (!quest) return { ok: false, reason: t("Quests.Gone") };
+    const res = transitionQuest(quest, op, { turn: record.turn?.number ?? 0 });
+    if (!res.ok) return { ok: false, reason: t("Quests.WrongState") };
+    if (res.ended) {
+      await patchRecord(entry, { [`quests.${questId}`]: undefined });
+      await removeQuestPin(quest.pin);
+      if (op === "abandon") {
+        await closeQuestLogQuest(quest, "failed");
+        await postQuestEnded(record, quest, "failed", [escapeHTML(t("Quests.AbandonedLine"))]);
+      }
+      Hooks.callAll(`${MODULE_ID}.questEnded`, entry, res.quest);
+      return { ok: true };
+    }
+    const next = res.quest;
+    next.questId = await createQuestLogQuest(record, next);
+    let needsPin = false;
+    if (!next.pin) {
+      const point = findQuestPoint(record, next);
+      if (point) {
+        try { next.pin = await placeQuestPin(entry, record, next, point); } catch (err) { console.warn(`${MODULE_ID} | quest pin`, err); needsPin = true; }
+      } else needsPin = true;
+    }
+    // The Quest Log and the pin took a while: the offer may have left the board meanwhile (a turn lapsed it, the GM
+    // removed it). Then nothing is written back, and what was just made for it goes again.
+    if (getRecord(entry)?.quests?.[questId]?.state !== "offered") {
+      if (next.pin && next.pin !== quest.pin) await removeQuestPin(next.pin);
+      if (next.questId) await closeQuestLogQuest(next, "failed");
+      return { ok: false, reason: t("Quests.Gone") };
+    }
+    await patchRecord(entry, { [`quests.${questId}`]: next });
+    Hooks.callAll(`${MODULE_ID}.questAccepted`, entry, next);
+    // The place isn't on any map this module knows: the GM (this client) places the pin by hand.
+    if (needsPin) import("./apps/quest-pin.js").then(m => m.QuestPinApp.open(entry.id, questId)).catch(err => console.warn(`${MODULE_ID} | quest pin`, err));
+    return { ok: true, questId: next.questId, needsPin };
+  },
+
+  /**
+   * The GM ends a taken quest. outcome "completed": the gold (the rolled amount, or `gold`) goes to the owners in equal
+   * shares (goldTo "owners") or into the treasury; the item, when the quest gives one (rollItem), to a character
+   * (itemTo = an owner's actor id) or the Bastion's vault. "failed": nothing is paid. "removed": the quest leaves the
+   * board (offered or taken). Its pin and Quest Log quest close either way.
+   */
+  async endQuest({ entryId, questId, outcome = "completed", goldTo = "treasury", itemTo = "vault", gold }, user) {
+    gmOnly(user);
+    if (!["completed", "failed", "removed"].includes(outcome)) return { ok: false, reason: "Unknown quest outcome" };
+    const { entry, record } = load(entryId);
+    const quest = record.quests?.[questId];
+    if (!quest) return { ok: false, reason: t("Quests.Gone") };
+    const op = outcome === "completed" ? "complete" : outcome === "removed" ? "remove" : "fail";
+    const res = transitionQuest(quest, op, { turn: record.turn?.number ?? 0 });
+    if (!res.ok) return { ok: false, reason: t("Quests.WrongState") };
+    const changes = { [`quests.${questId}`]: undefined };
+    const lines = [];
+    let item = null;
+    if (outcome === "completed") {
+      const amount = gold === undefined || gold === null || gold === "" ? (quest.reward?.gold ?? 0) : Math.max(0, Math.floor(Number(gold) || 0));
+      const actors = ownerActors(record);
+      if (goldTo === "owners" && actors.length) {
+        // Each share paid is written down before the next: when a payment fails, a retry pays only those still owed
+        // (the quest stays taken until every share is paid).
+        const shares = splitGold(amount, actors.length);
+        const paid = { ...(quest.paid ?? {}) };
+        for (let i = 0; i < actors.length; i++) {
+          const actor = actors[i];
+          if (paid[actor.id] !== undefined) continue;
+          await giveGold(actor, shares[i]);
+          paid[actor.id] = shares[i];
+          await patchRecord(entry, { [`quests.${questId}.paid.${actor.id}`]: shares[i] });
+        }
+        lines.push(escapeHTML(t("Quests.GoldOwners", { gold: gp(amount),
+          shares: actors.map(a => t("Quests.GoldShare", { name: a.name, gold: gp(paid[a.id] ?? 0) })).join(", ") })));
+      } else if (amount > 0) {
+        changes.treasury = (record.treasury ?? 0) + amount;
+        lines.push(escapeHTML(t("Quests.GoldTreasury", { gold: gp(amount) })));
+      }
+      const won = rollItem(quest, rules());
+      if (won) {
+        item = await randomMagicItem(won.rarity, { consumable: won.consumable });
+        const rarity = t(`Quests.Rarity.${won.rarity}`);
+        if (!item) lines.push(escapeHTML(t("Quests.ItemNone", { rarity })));
+        else {
+          const link = `@UUID[${item.uuid}]{${escapeHTML(item.name)}}`;
+          const actor = itemTo !== "vault" ? actors.find(a => a.id === itemTo) : null;
+          if (actor) {
+            await actor.createEmbeddedDocuments("Item", [game.items.fromCompendium(item)]);
+            lines.push(t("Quests.ItemTo", { item: link, rarity: escapeHTML(rarity), name: escapeHTML(actor.name) }));
+          } else {
+            changes.vault = [...(record.vault ?? []), { name: item.name, uuid: item.uuid, gp: null, at: now() }];
+            lines.push(t("Quests.ItemVault", { item: link, rarity: escapeHTML(rarity) }));
+          }
+        }
+      } else if (quest.reward?.itemChance) lines.push(escapeHTML(t("Quests.NoItem")));
+    }
+    await patchRecord(entry, changes);
+    await removeQuestPin(quest.pin);
+    if (quest.state === "accepted") await closeQuestLogQuest(quest, outcome === "completed" ? "completed" : "failed");
+    if (outcome !== "removed") await postQuestEnded(record, quest, outcome === "completed" ? "completed" : "failed", lines);
+    Hooks.callAll(`${MODULE_ID}.questEnded`, entry, res.quest);
+    return { ok: true, item: item?.uuid ?? null };
+  },
+
+  /** The GM pins a quest's place on a scene by hand (apps/quest-pin.js). */
+  async pinQuest({ entryId, questId, sceneUuid, x, y }, user) {
+    gmOnly(user);
+    const { entry, record } = load(entryId);
+    const quest = record.quests?.[questId];
+    if (!quest) return { ok: false, reason: t("Quests.Gone") };
+    if (!Number.isFinite(Number(x)) || !Number.isFinite(Number(y)) || typeof sceneUuid !== "string") return { ok: false, reason: t("Quests.NoPoint") };
+    const pin = await placeQuestPin(entry, record, quest, { sceneUuid, x: Number(x), y: Number(y) });
+    await patchRecord(entry, { [`quests.${questId}.pin`]: pin });
+    return { ok: true, pin };
   },
 
   async queueProject({ entryId, projectId, op }, user) {

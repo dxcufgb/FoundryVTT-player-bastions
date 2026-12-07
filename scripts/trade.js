@@ -6,12 +6,13 @@
 import { MODULE_ID, t, rules, gp, escapeHTML } from "./util.js";
 import { settlementsNear } from "./marker.js";
 import { settlementList } from "./core/trade.js";
+import { placeSettlements, placeOfNote, placesOn } from "./gazetteer.js";
 
 const QUEST_LOG = "dxcufgbs-quest-log";
 
 /**
- * Settlements a route can go to: the Bastion's own ("home"), the GM's list (record.settlements) and the map notes
- * within reach of its marker (core settlementList: { key, name, distance, size?, source }).
+ * Settlements a route can go to: the Bastion's own ("home"), the GM's list (record.settlements), the map notes
+ * within reach of its marker and the place list (gazetteer.js) (core settlementList: { key, name, distance, size?, source }).
  */
 export function tradeSettlements(record) {
   const notes = [];
@@ -21,10 +22,13 @@ export function tradeSettlements(record) {
     const max = rules().tradeMaxMiles ?? 150;
     for (const s of settlementsNear(scene, note)) {
       if (s.distance > max) break;
-      notes.push({ id: s.id, name: s.name, distance: s.distance });
+      // A note that stands for a place of the place list is that place (its key and size).
+      const place = placesOn() ? placeOfNote(scene.notes.get(s.id)) : null;
+      notes.push({ id: s.id, name: s.name, distance: s.distance, ...(place ? { placeId: place.id, size: place.size } : {}) });
     }
   }
-  return settlementList(record, notes);
+  // Then every place of the place list (Faerûn's): its distance is known when it is marked on the Bastion's map.
+  return settlementList(record, notes, placeSettlements(record));
 }
 
 /** Dxcufgb's Quest Log API, when that module is active and ready. */

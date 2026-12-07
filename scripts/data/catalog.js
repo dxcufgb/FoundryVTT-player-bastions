@@ -438,6 +438,14 @@ export const EXPANSIONS = [
       { label: "Merchant princedom", cost: 40000, days: 240, effects: { income: 250, renown: 2 } }
     ],
     summary: "Caravans of your own. The late-game income that pays the party." },
+  { id: "adventurers-guild", group: "trade", name: "Adventurers' Guild", unit: "flat", cost: 1250, days: 25,
+    effects: { questBoard: 1, income: 10, workers: 2 },
+    tiers: [
+      { label: "Notice board and hiring desk", cost: 1250, days: 25, effects: { questBoard: 1, income: 10, workers: 2 } },
+      { label: "Hiring hall", cost: 3000, days: 45, effects: { questBoard: 1, income: 14, workers: 3, renown: 1 } },
+      { label: "Adventurers' guildhall", cost: 7000, days: 75, effects: { questBoard: 1, income: 16, workers: 4, renown: 1 } }
+    ],
+    summary: "A board where the countryside posts its troubles: the GM rolls for quests (more the larger the Bastion), and the guild's clerks take a cut of every contract." },
   { id: "strongroom", group: "trade", name: "Strongroom", unit: "flat", cost: 2500, days: 45,
     effects: { security: 2, strongroom: true }, summary: "Treasury safe from theft; letters of credit for remote payments." },
 

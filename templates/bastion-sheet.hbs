@@ -386,6 +386,35 @@
   </div>
   {{/with}}{{/if}}
 
+  {{!-- ================= QUEST BOARD ================= --}}
+  {{#if (eq tab "quests")}}{{#with quests as |quests|}}
+  <div class="dxpb-facpage">
+    <section class="dxpb-fac-section dxpb-quests" data-section="quests">
+      <h3 class="icon"><i class="fa-solid fa-scroll" inert></i> <span class="roboto-upper">{{localize "DXPB.Quests.Title"}}</span>{{#if quests.count}} <span class="dxpb-fac-count">{{quests.count}}</span>{{/if}}
+        {{#if quests.isGM}}{{#unless quests.needGuild}}<button type="button" class="dxpb-fac-plan" data-action="rollQuests"><i class="fa-solid fa-dice-d20" inert></i> {{localize "DXPB.Quests.Roll"}}</button>{{/unless}}{{/if}}</h3>
+      {{#if quests.needGuild}}<p class="dxpb-warn"><i class="fa-solid fa-triangle-exclamation" inert></i> {{localize "DXPB.Quests.NeedGuild"}}</p>{{/if}}
+      <p class="dxpb-fac-summary">{{#each quests.summary}}<span>{{this}}</span>{{/each}}{{#if quests.lastRoll}}<span>{{quests.lastRoll}}</span>{{/if}}</p>
+      {{#if quests.odds}}<p class="dxpb-fac-limit"><i class="fa-solid fa-dice" inert></i> {{quests.odds}}</p>{{/if}}
+      {{#if quests.rows.length}}<ul class="dxpb-def-list dxpb-fac-list" style="--cols: {{quests.cols}}">
+        <li class="dxpb-def dxpb-def-head"><span></span><span></span>{{#each quests.columns}}<span class="dxpb-cell">{{label}}</span>{{/each}}<span></span></li>
+        {{#each quests.rows}}
+        <li class="dxpb-def dxpb-fac dxpb-quest dxpb-quest-{{state}} dxpb-diff-{{difficulty}}" data-quest="{{id}}">
+          <span class="dxpb-def-img dxpb-def-icon dxpb-quest-icon" data-tooltip="{{brief}}"><i class="fa-solid {{icon}}" inert></i></span>
+          <span class="dxpb-def-main">
+            <span class="dxpb-def-name" data-tooltip="{{brief}}"><strong class="title">{{name}}</strong><span class="subtitle dxpb-muted">{{subtitle}}</span></span>
+            <span class="dxpb-fac-slots">{{#each buttons}}<button type="button" class="dxpb-route-op {{cls}}" data-action="{{action}}" {{#if op}}data-op="{{op}}"{{/if}} data-tooltip="{{tip}}" aria-label="{{tip}}"><i class="fa-solid {{icon}}" inert></i></button>{{/each}}</span>
+          </span>
+          {{#each cells}}<span class="dxpb-cell">{{value}}</span>{{/each}}
+          <span></span>
+        </li>
+        {{/each}}
+        <li class="dxpb-def dxpb-def-total"><span></span><span class="dxpb-muted">{{localize "DXPB.Quests.TakenTotal"}}</span>{{#each quests.totals}}<span class="dxpb-cell">{{value}}</span>{{/each}}<span></span></li>
+      </ul>
+      {{else}}<p class="dxpb-muted">{{localize "DXPB.Quests.None"}}</p>{{/if}}
+    </section>
+  </div>
+  {{/with}}{{/if}}
+
   {{!-- ================= HISTORY ================= --}}
   {{#if (eq tab "history")}}
   <h3>{{localize "DXPB.Turns"}}</h3>

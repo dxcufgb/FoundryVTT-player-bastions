@@ -1,0 +1,18 @@
+<div class="dxpb-plan dxpb-quest-pin-body">
+  {{#if missing}}<p class="dxpb-muted">{{localize "DXPB.Places.Gone"}}</p>{{else}}
+  <p><strong>{{title}}</strong>{{#if placeText}}<br><span class="dxpb-muted">{{placeText}}</span>{{/if}}</p>
+  <p class="dxpb-muted">{{hint}}</p>
+  <label>{{localize "DXPB.Places.Scene"}}
+    <select data-scene form="dxpb-none" {{#if locked}}disabled{{/if}}>{{#each scenes}}<option value="{{id}}" {{#if selected}}selected{{/if}}>{{name}}</option>{{/each}}</select>
+  </label>
+  <button type="button" data-action="goScene"><i class="fa-solid fa-map" inert></i> {{localize "DXPB.Places.GoScene"}}</button>
+  {{#if went}}
+  <hr>
+  <label>{{localize "DXPB.Places.Location"}}<input type="text" value="{{place}}" readonly form="dxpb-none"></label>
+  <div class="dxpb-quest-pin-field">
+    <span class="dxpb-muted">{{localize "DXPB.Places.PinOn" scene=sceneName}}</span>
+    <button type="button" class="dxpb-ok" data-action="pickPin" data-tooltip="{{localize 'DXPB.Places.PickPin'}}" aria-label="{{localize 'DXPB.Places.PickPin'}}"><i class="fa-solid fa-location-crosshairs" inert></i> {{localize "DXPB.Places.PickPin"}}</button>
+  </div>
+  {{/if}}
+  {{/if}}
+</div>

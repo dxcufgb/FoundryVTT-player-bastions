@@ -1,4 +1,4 @@
-import { MODULE_ID, t, rules, catalog, now, escapeHTML, formatGameTime } from "../util.js";
+import { MODULE_ID, t, rules, catalog, now, escapeHTML, formatGameTime, isResponsibleGM } from "../util.js";
 import { registerCoreTests } from "./core-tests.js";
 import { ACTIONS } from "../actions.js";
 import { getEntry, getRecord, allBastions, ownerActors, ownershipFor, canAct } from "../store.js";
@@ -18,6 +18,7 @@ import { syncLayout } from "../core/layout.js";
 import { buildMap, planFor, wallData, lightData, mapScene, fileMaps } from "../map.js";
 import { EXPANSIONS } from "../data/catalog.js";
 import { INHABITANTS, codexUuid, CODEX_PACK } from "../core/codex.js";
+import { markPlace, placeMarks, placeSettlements, placeDistance, ensurePlaceMarked, invalidatePlaces, autoMarkPlaces } from "../gazetteer.js";
 
 /**
  * Self-verification. Two Quench batches:
@@ -156,7 +157,7 @@ export function registerQuench(quench) {
           const shown = nameInput ? nameInput.value : tab().querySelector(":scope > .name .document-name")?.textContent;
           assert.equal(shown, record.name, "the name field shows the Bastion's name");
           const subTabs = [...panel().querySelectorAll(".dxpb-tabs .dxpb-tab")].map(a => a.dataset.tab);
-          assert.sameMembers(subTabs, ["overview", "stats", "defense", "facilities", "projects", "dispatches", "trade", "routes", "history"]);
+          assert.sameMembers(subTabs, ["overview", "stats", "defense", "facilities", "projects", "dispatches", "trade", "routes", "quests", "history"]);
           // Our clicks and changes stay ours: the character isn't updated and the sheet isn't submitted.
           let updates = 0;
           // The system Bastion name the GM keeps in step with the Bastion's (syncBastionNames) may land late, and other
@@ -338,6 +339,72 @@ export function registerQuench(quench) {
         const missing = [];
         for (const f of files) if (!(await fetch(foundry.utils.getRoute(f), { method: "HEAD" })).ok) missing.push(f);
         assert.deepEqual(missing, [], "every painting and icon is in the module");
+      });
+
+      it("quests: no guild, no roll; the guild's board rolls; owners take a quest (pinned on a map or by hand), the GM completes it", async () => {
+        const { patchRecord } = await import("../store.js");
+        const { rollQuest } = await import("../core/quests.js");
+        const { QuestPinApp } = await import("../apps/quest-pin.js");
+        const entry = () => getEntry(entryId);
+        const before = getRecord(entry());
+        const guild = Object.entries(before.features ?? {}).find(([, f]) => f?.id === "adventurers-guild");
+        const fid = guild ? null : `qag${Date.now().toString(36)}`;
+        const treasury = before.treasury ?? 0;
+        const qid = `qq${Date.now().toString(36)}`;
+        try {
+          if (fid) {
+            const no = await ACTIONS.rollQuests({ entryId }, game.user);
+            assert.isFalse(no.ok, "no Adventurers' Guild, no quests");
+            assert.equal(no.reason, t("Quests.NeedGuild"));
+            await patchRecord(entry(), { [`features.${fid}`]: { id: "adventurers-guild", tier: 1 } });
+          }
+          if (!getRecord(entry()).siege) {
+            const res = await ACTIONS.rollQuests({ entryId }, game.user);
+            assert.isTrue(res.ok, res.reason);
+            assert.equal(Object.values(getRecord(entry()).quests ?? {}).filter(q => q.state === "offered").length >= res.count, true);
+          }
+          const quest = rollQuest({ id: qid, turn: getRecord(entry()).turn?.number ?? 0, rules: rules(), type: "bountyBeast", settlements: [] });
+          quest.place = { kind: "wild", name: "a test ruin", distance: 1, direction: "N" };
+          quest.reward = { ...quest.reward, gold: 77, itemChance: 0 };
+          await patchRecord(entry(), { [`quests.${qid}`]: quest });
+          const app = BastionSheet.open(entryId, { tab: "quests" });
+          await app.render({ force: true });
+          const row = app.element.querySelector(`[data-section="quests"] [data-quest="${qid}"]`);
+          assert.ok(row, "the quest on the Quest Board tab");
+          assert.ok(row.querySelector('[data-action="questOp"][data-op="accept"]'), "a Take button");
+          await app.close();
+          let res = await ACTIONS.questOp({ entryId, questId: qid, op: "accept" }, game.user);
+          assert.isTrue(res.ok, res.reason);
+          assert.equal(getRecord(entry()).quests[qid].state, "accepted");
+          const pin = getRecord(entry()).quests[qid].pin;
+          if (res.needsPin) {
+            assert.notOk(pin, "not found on a map: no pin yet");
+            await new Promise(r => setTimeout(r, 300));
+            const dialog = QuestPinApp.instances.get(`${entryId}.${qid}`);
+            assert.ok(dialog, "the GM is asked to place the pin");
+            await dialog.close();
+          } else {
+            assert.ok(pin?.noteId && pin?.journalId, "pinned on the map");
+            const journal = game.journal.get(pin.journalId);
+            assert.equal(journal.ownership.default, CONST.DOCUMENT_OWNERSHIP_LEVELS.NONE, "only the GM sees the pin");
+          }
+          res = await ACTIONS.endQuest({ entryId, questId: qid, outcome: "completed", goldTo: "treasury" }, game.user);
+          assert.isTrue(res.ok, res.reason);
+          assert.notOk(getRecord(entry()).quests?.[qid], "a completed quest leaves the board");
+          assert.equal(getRecord(entry()).treasury, treasury + 77, "the gold goes into the treasury");
+          if (pin?.journalId) assert.notOk(game.journal.get(pin.journalId), "its pin goes too");
+        } finally {
+          const rec = getRecord(entry());
+          const changes = { treasury };
+          for (const q of Object.values(rec.quests ?? {})) {
+            if (before.quests?.[q.id]) continue;
+            if (q.pin) await (await import("../quests.js")).removeQuestPin(q.pin);
+            changes[`quests.${q.id}`] = undefined;
+          }
+          if (fid) changes[`features.${fid}`] = undefined;
+          if (rec.questRoll && !before.questRoll) changes.questRoll = undefined;
+          await patchRecord(entry(), changes);
+        }
       });
 
       /** Gives the test Bastion a Trading Post (trade routes need one) unless it has one; remove() undoes it. */
@@ -1567,6 +1634,47 @@ export function registerQuench(quench) {
         const h = api.siegeHoldout(entryId, "bandits");
         assert.ok(h.days > 0);
         assert.ok(FORCES.bandits);
+      });
+
+      it("places of the place list: a note of the name marks one, the GM marks another, distances from the marker", async () => {
+        const marks = foundry.utils.deepClone(game.settings.get(MODULE_ID, "placeMarks"));
+        const places = game.settings.get(MODULE_ID, "places");
+        const map = await Scene.create({ name: `${PREFIX} Places`, width: 3000, height: 3000, grid: { type: 0, size: 50, distance: 10, units: "mi" } });
+        try {
+          await game.settings.set(MODULE_ID, "places", "faerun");
+          const [wd] = await map.createEmbeddedDocuments("Note", [{ x: 1500, y: 1000, text: "Waterdeep" }]);
+          invalidatePlaces();
+          assert.equal(placeMarks("waterdeep", map.id).length, 1, "a note with the name marks the place");
+          // Only the responsible GM remembers marks: the world's own Waterdeep mark (if it has a valid one) stays first.
+          if (isResponsibleGM()) {
+            const before = placeMarks("waterdeep").find(h => h.scene.id !== map.id);
+            await autoMarkPlaces();
+            const stored = game.settings.get(MODULE_ID, "placeMarks").waterdeep;
+            const want = before ? { sceneId: before.scene.id, noteId: before.note.id } : { sceneId: map.id, noteId: wd.id };
+            assert.deepEqual({ sceneId: stored?.sceneId, noteId: stored?.noteId }, want, "the mark is remembered");
+          }
+          const mark = await markPlace("candlekeep", { sceneUuid: map.uuid, x: 1000, y: 1500 });
+          assert.equal(map.notes.get(mark.noteId)?.getFlag(MODULE_ID, "place"), "candlekeep");
+          const record = { marker: { sceneUuid: map.uuid, x: 1000, y: 1000 } };
+          assert.equal(placeDistance(record, "candlekeep"), 100, "500 px at 50 px a square of 10 miles");
+          assert.equal(placeDistance(record, "waterdeep"), 100);
+          assert.equal(placeDistance(record, "daggerford"), null, "an unmarked place has no distance");
+          const listed = placeSettlements(record);
+          assert.equal(listed.find(p => p.id === "candlekeep").distance, 100);
+          assert.isTrue(await ensurePlaceMarked("candlekeep", { sceneUuid: map.uuid }), "already marked: nothing asked");
+          assert.isFalse(await ensurePlaceMarked("candlekeep", { sceneUuid: "Scene.dxpbNoSuchScene" }),
+            "the Bastion's map is gone: a mark on another scene doesn't count");
+          // A note renamed to another place stands for that place from then on, not the old one.
+          await wd.update({ text: "Neverwinter" });
+          invalidatePlaces();
+          assert.equal(placeMarks("waterdeep", map.id).length, 0, "the renamed note no longer marks Waterdeep");
+          assert.equal(placeMarks("neverwinter", map.id).length, 1);
+        } finally {
+          await map.delete();
+          await game.settings.set(MODULE_ID, "placeMarks", marks);
+          await game.settings.set(MODULE_ID, "places", places);
+          invalidatePlaces();
+        }
       });
 
       it("lists the Bastion among all Bastions", () => {

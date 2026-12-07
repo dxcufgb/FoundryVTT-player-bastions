@@ -18,3 +18,5 @@ export * from "./coins.js";
 export * from "./grounds.js";
 export * from "./layout.js";
 export { fullBuild, RIVER_KEEP } from "./fullbuild.js";
+export * as quests from "./quests.js";
+export { QUEST_TYPES } from "../data/tables.js";

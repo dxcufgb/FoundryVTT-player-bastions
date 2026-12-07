@@ -5,10 +5,43 @@
   "sort": 500000,
   "pages": [
     {
+      "_id": "XUdzM4NU4QEIz1rD",
+      "name": "Adventurers' Guild",
+      "type": "dxcufgbs-player-bastions.facility",
+      "sort": 100000,
+      "title": {
+        "show": false,
+        "level": 1
+      },
+      "system": {
+        "ref": "adventurers-guild",
+        "category": "trade",
+        "image": "modules/dxcufgbs-player-bastions/assets/codex/adventurers-guild.webp",
+        "icon": "modules/dxcufgbs-player-bastions/assets/codex/icons/adventurers-guild.webp",
+        "description": "<p>A hall by the gate with a great board nailed with notices: lost sheep and lost heirs, wolves in the low pasture, a caravan that needs guards by Thursday. Clerks take down each offer, check the purse is real and keep a share for the trouble.</p><p>Once the guild stands, the GM can roll for quests: escorts, deliveries, bounties, lost things and worse, each with its own difficulty, place and reward. The bigger and busier the Bastion, the more people come to post, from one or two now and then to a full board. Harder quests pay more gold, and sometimes an item, now and then a magical one. The clerks and runners live at the Bastion: they need beds, food and wages, and the guild's cut of every contract pays for them with a little to spare. A hiring hall keeps offers on the board a turn longer, and the guildhall brings a few more quests and a name across the region.</p>"
+      },
+      "ownership": {
+        "default": -1
+      },
+      "flags": {},
+      "_stats": {
+        "coreVersion": "13.351",
+        "systemId": "dnd5e",
+        "systemVersion": "5.2.5",
+        "createdTime": 0,
+        "modifiedTime": 0,
+        "lastModifiedBy": null,
+        "compendiumSource": null,
+        "duplicateSource": null,
+        "exportSource": null
+      },
+      "_key": "!journal.pages!CKr9AAk7RPrXJcqb.XUdzM4NU4QEIz1rD"
+    },
+    {
       "_id": "QAfTmXTyjeuarX95",
       "name": "Brewery",
       "type": "dxcufgbs-player-bastions.facility",
-      "sort": 100000,
+      "sort": 200000,
       "title": {
         "show": false,
         "level": 1
@@ -41,7 +74,7 @@
       "_id": "fiByIVsNU2SB7f19",
       "name": "Brickworks",
       "type": "dxcufgbs-player-bastions.facility",
-      "sort": 200000,
+      "sort": 300000,
       "title": {
         "show": false,
         "level": 1
@@ -74,7 +107,7 @@
       "_id": "iXBDgkVE108JrNRZ",
       "name": "Caravanserai",
       "type": "dxcufgbs-player-bastions.facility",
-      "sort": 300000,
+      "sort": 400000,
       "title": {
         "show": false,
         "level": 1
@@ -107,7 +140,7 @@
       "_id": "Ffue8ZrpUyMnzTTc",
       "name": "Charcoal Burners",
       "type": "dxcufgbs-player-bastions.facility",
-      "sort": 400000,
+      "sort": 500000,
       "title": {
         "show": false,
         "level": 1
@@ -140,7 +173,7 @@
       "_id": "LDCeiqSUAvTwpoZJ",
       "name": "Craftsmen's Row",
       "type": "dxcufgbs-player-bastions.facility",
-      "sort": 500000,
+      "sort": 600000,
       "title": {
         "show": false,
         "level": 1
@@ -173,7 +206,7 @@
       "_id": "pvNuo4T8QWcjxoXT",
       "name": "Crystal Galleries",
       "type": "dxcufgbs-player-bastions.facility",
-      "sort": 600000,
+      "sort": 700000,
       "title": {
         "show": false,
         "level": 1
@@ -206,7 +239,7 @@
       "_id": "FgMp2NwUKGqH98GN",
       "name": "Fur Trading Lodge",
       "type": "dxcufgbs-player-bastions.facility",
-      "sort": 700000,
+      "sort": 800000,
       "title": {
         "show": false,
         "level": 1
@@ -239,7 +272,7 @@
       "_id": "YGn8UUwIbpehfTv2",
       "name": "Horse Breeders' Ranch",
       "type": "dxcufgbs-player-bastions.facility",
-      "sort": 800000,
+      "sort": 900000,
       "title": {
         "show": false,
         "level": 1
@@ -272,7 +305,7 @@
       "_id": "5mFuan9BiwNIDjxK",
       "name": "Inn",
       "type": "dxcufgbs-player-bastions.facility",
-      "sort": 900000,
+      "sort": 1000000,
       "title": {
         "show": false,
         "level": 1
@@ -305,7 +338,7 @@
       "_id": "5Gd6atKrWGC8brWk",
       "name": "Lumber Camp",
       "type": "dxcufgbs-player-bastions.facility",
-      "sort": 1000000,
+      "sort": 1100000,
       "title": {
         "show": false,
         "level": 1
@@ -338,7 +371,7 @@
       "_id": "oJwdOx6exAJ25ysC",
       "name": "Market Square",
       "type": "dxcufgbs-player-bastions.facility",
-      "sort": 1100000,
+      "sort": 1200000,
       "title": {
         "show": false,
         "level": 1
@@ -371,7 +404,7 @@
       "_id": "mB2qelen1MCItkk0",
       "name": "Merchant Charter",
       "type": "dxcufgbs-player-bastions.facility",
-      "sort": 1200000,
+      "sort": 1300000,
       "title": {
         "show": false,
         "level": 1
@@ -404,7 +437,7 @@
       "_id": "TTB4ID7ymgFQ1ih4",
       "name": "Mine",
       "type": "dxcufgbs-player-bastions.facility",
-      "sort": 1300000,
+      "sort": 1400000,
       "title": {
         "show": false,
         "level": 1
@@ -437,7 +470,7 @@
       "_id": "1ehvGyNz8zEYtIOk",
       "name": "Peat Cutters",
       "type": "dxcufgbs-player-bastions.facility",
-      "sort": 1400000,
+      "sort": 1500000,
       "title": {
         "show": false,
         "level": 1
@@ -470,7 +503,7 @@
       "_id": "ErfcSfnznWu8Vkb4",
       "name": "Quarry",
       "type": "dxcufgbs-player-bastions.facility",
-      "sort": 1500000,
+      "sort": 1600000,
       "title": {
         "show": false,
         "level": 1
@@ -503,7 +536,7 @@
       "_id": "2f6jc4UEHos99Guz",
       "name": "Saltworks",
       "type": "dxcufgbs-player-bastions.facility",
-      "sort": 1600000,
+      "sort": 1700000,
       "title": {
         "show": false,
         "level": 1
@@ -536,7 +569,7 @@
       "_id": "mY7UCFmmVVwyJ4GV",
       "name": "Strongroom",
       "type": "dxcufgbs-player-bastions.facility",
-      "sort": 1700000,
+      "sort": 1800000,
       "title": {
         "show": false,
         "level": 1
@@ -569,7 +602,7 @@
       "_id": "SD3AGxUHZqpRHLdk",
       "name": "Tollgate",
       "type": "dxcufgbs-player-bastions.facility",
-      "sort": 1800000,
+      "sort": 1900000,
       "title": {
         "show": false,
         "level": 1
@@ -602,7 +635,7 @@
       "_id": "NNWZoX4Nut1dRAI1",
       "name": "Townhouses to Let",
       "type": "dxcufgbs-player-bastions.facility",
-      "sort": 1900000,
+      "sort": 2000000,
       "title": {
         "show": false,
         "level": 1
@@ -635,7 +668,7 @@
       "_id": "JqNnocpMEHS1npZr",
       "name": "Trading Company",
       "type": "dxcufgbs-player-bastions.facility",
-      "sort": 2000000,
+      "sort": 2100000,
       "title": {
         "show": false,
         "level": 1
@@ -668,7 +701,7 @@
       "_id": "ifgRKZxjD9wjXZKQ",
       "name": "Trading Post",
       "type": "dxcufgbs-player-bastions.facility",
-      "sort": 2100000,
+      "sort": 2200000,
       "title": {
         "show": false,
         "level": 1
@@ -701,7 +734,7 @@
       "_id": "VaGmCZTvY3bylEd1",
       "name": "Warehouse",
       "type": "dxcufgbs-player-bastions.facility",
-      "sort": 2200000,
+      "sort": 2300000,
       "title": {
         "show": false,
         "level": 1
