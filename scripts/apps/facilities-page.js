@@ -430,7 +430,10 @@ export function tradeRoutesPage({ record, stats, R, mine, settlements = [] }) {
   const active = rows.filter(r => r.state === "active");
   // The settlements the party can trade with: the GM keeps the list; owners seek a route with one themselves.
   // One settlement holds several routes (by its size); a map note keeps the size its first route rolled.
-  const places = settlements.map(s => {
+  // Places of the place list show once they stand on the Bastion's map within reach (the rest are only in the GM's dialogs).
+  const reach = R?.tradeMaxMiles ?? 150;
+  const listed = settlements.filter(s => s.source !== "faerun" || (s.distance !== null && s.distance !== undefined && s.distance <= reach));
+  const places = listed.map(s => {
     const room = settlementRoom(record, s, R);
     const size = room.size ?? s.size;
     return { key: s.key, id: s.id ?? "", name: s.name, distance: s.distance, gm: s.source === "gm" && isGM,

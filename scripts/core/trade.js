@@ -86,11 +86,12 @@ export function quoteRoute({ size = "village", distance = 0, goods = "cloth" }, 
 }
 
 /**
- * Every settlement a route can go to: the Bastion's own ("home"), the GM's list (record.settlements, key "gm:<id>")
- * and map notes near the marker (key = the note id) — a name the GM listed or the founding settlement is kept once.
- * notes: [{ id, name, distance }] nearest first.
+ * Every settlement a route can go to: the Bastion's own ("home"), the GM's list (record.settlements, key "gm:<id>"),
+ * map notes near the marker (key = the note id) and places from a place list such as Faerûn's (key "faerun:<id>") —
+ * a name is kept once, the first time it comes. notes: [{ id, name, distance, size? }] nearest first.
+ * places: [{ id, name, size, distance, marked }]; distance is null while the place isn't on the Bastion's map.
  */
-export function settlementList(record, notes = []) {
+export function settlementList(record, notes = [], places = []) {
   const out = [];
   const seen = new Set();
   const norm = s => String(s ?? "").trim().toLowerCase();
@@ -110,9 +111,17 @@ export function settlementList(record, notes = []) {
   for (const n of notes) {
     if (!n?.name || seen.has(norm(n.name))) continue;
     seen.add(norm(n.name));
-    // A map note has no size of its own: the one its first route rolled is kept (record.tradeSizes).
-    const size = TRADE_SIZES[record?.tradeSizes?.[n.id]] ? record.tradeSizes[n.id] : undefined;
+    // A map note has no size of its own: the one its first route rolled is kept (record.tradeSizes), else a place
+    // list's size for that name.
+    const size = TRADE_SIZES[record?.tradeSizes?.[n.id]] ? record.tradeSizes[n.id] : TRADE_SIZES[n.size] ? n.size : undefined;
     out.push({ key: n.id, name: n.name, distance: Math.round(Number(n.distance) || 0), ...(size ? { size } : {}), source: "map" });
+  }
+  for (const p of places ?? []) {
+    if (!p?.name || !p.id || seen.has(norm(p.name))) continue;
+    seen.add(norm(p.name));
+    const known = p.distance !== null && p.distance !== undefined && Number.isFinite(Number(p.distance));
+    out.push({ key: `faerun:${p.id}`, id: p.id, name: p.name, size: TRADE_SIZES[p.size] ? p.size : "village",
+      distance: known ? Math.max(0, Math.round(Number(p.distance))) : null, marked: !!p.marked, region: p.region ?? "", source: "faerun" });
   }
   return out;
 }
@@ -129,12 +138,16 @@ export function cleanSettlement(raw, id) {
  * Settlements that can still ask: within reach, and with room for another route (settlementRoom). A map note that a
  * route already went to keeps the size that route rolled.
  */
-export function tradeCandidates(record, settlements, rules) {
+export function tradeCandidates(record, settlements, rules, { unknown = false } = {}) {
   const max = rules?.tradeMaxMiles ?? 150;
   const out = [];
   for (const s of settlements ?? []) {
+    if (!s?.key) continue;
+    // A place whose distance isn't known (not on the Bastion's map yet) only when asked for: the GM marks it first.
+    const away = s.distance === null || s.distance === undefined;
+    if (away && !unknown) continue;
     // The GM's own list is always in reach: the GM put it there.
-    if (!s?.key || (s.source !== "gm" && (Number(s.distance) || 0) > max)) continue;
+    if (!away && s.source !== "gm" && (Number(s.distance) || 0) > max) continue;
     const room = settlementRoom(record, s, rules);
     if (room.free > 0) out.push(room.size && !s.size ? { ...s, size: room.size } : s);
   }

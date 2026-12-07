@@ -25,8 +25,9 @@ import { SECTIONS, SYSTEM_SECTION, sectionOfExpansion, sectionOfFacility, specia
 import { settlementList, cleanSettlement, quoteRoute, makeRequest, rollTradeRequest, transitionRoute, advanceTrade, canAcceptRoute, routeTotals, tradeCandidates, requestChance, settlementRoom, routeCapacity, routeCharge, rememberSize } from "../core/trade.js";
 import { EFFECT_PRESETS, MODES, isInside, resolveChange, cleanEffect, activeEffects, effectData, effectStamp, planActorEffects } from "../core/effects.js";
 import { bastionScale, questOdds, rollQuestCount, countOdds, difficultyFor, levelTier, goldFor, rarityOdds, rollReward, rollItem,
-  rollQuest, rollBoard, lapsedOffers, transitionQuest, splitGold, wildPoint, boardLevel, DIFFICULTIES, RARITIES } from "../core/quests.js";
+  rollQuest, rollPlace, rollBoard, lapsedOffers, transitionQuest, splitGold, wildPoint, boardLevel, DIFFICULTIES, RARITIES } from "../core/quests.js";
 import { QUEST_TYPES } from "../data/tables.js";
+import { FAERUN_PLACES } from "../data/faerun.js";
 import { CODEX_JOURNALS, INHABITANTS, codexId, codexUuid, codexJournalOf, journalId, pageId, folderId } from "../core/codex.js";
 
 /**
@@ -1649,6 +1650,48 @@ export function registerCoreTests({ describe, it, assert }) {
       rec.tradeRoutes = {};
       assert.equal(settlementRoom(rec, note, rules).size, "city", "no routes left, the size is kept");
       assert.equal(settlementList(rec, [{ id: "note1", name: "Mill End", distance: 20 }]).find(x => x.key === "note1").size, "city");
+    });
+    it("the place list joins the settlements: once a name, its distance only when it is on the Bastion's map", () => {
+      const rec = workedExampleRecord();
+      rec.location.settlement = { name: "Daggerford", distance: 5, size: "town" };
+      const places = [
+        { id: "daggerford", name: "Daggerford", size: "town", region: "Sword Coast", distance: null, marked: false },
+        { id: "waterdeep", name: "Waterdeep", size: "metropolis", region: "Sword Coast", distance: 40, marked: true },
+        { id: "baldurs-gate", name: "Baldur's Gate", size: "metropolis", region: "Sword Coast", distance: null, marked: true }
+      ];
+      const list = settlementList(rec, [{ id: "n1", name: "waterdeep", distance: 38 }], places);
+      assert.equal(list.filter(s => s.name.toLowerCase() === "daggerford").length, 1, "the Bastion's own settlement keeps its name");
+      assert.equal(list.find(s => s.name.toLowerCase() === "waterdeep").source, "map", "a map note of that name comes first");
+      const bg = list.find(s => s.key === "faerun:baldurs-gate");
+      assert.ok(bg, "a place joins as faerun:<id>");
+      assert.equal(bg.distance, null, "not on the Bastion's map: no distance");
+      assert.equal(bg.size, "metropolis");
+      assert.equal(bg.source, "faerun");
+      assert.ok(bg.marked);
+    });
+    it("rolls and requests never go to a place whose distance isn't known; the GM's dialogs can", () => {
+      const rec = workedExampleRecord();
+      const list = settlementList(rec, [], [{ id: "x", name: "Far Town", size: "town", region: "R", distance: null },
+        { id: "y", name: "Near Town", size: "town", region: "R", distance: 12 }]);
+      assert.ok(!tradeCandidates(rec, list, rules).some(s => s.key === "faerun:x"));
+      assert.ok(tradeCandidates(rec, list, rules).some(s => s.key === "faerun:y"));
+      assert.ok(tradeCandidates(rec, list, rules, { unknown: true }).some(s => s.key === "faerun:x"));
+      let n = 0;
+      const rng = () => ((n = (n * 9301 + 49297) % 233280) / 233280);
+      for (let i = 0; i < 40; i++) {
+        const place = rollPlace("settlement", "easy", { settlements: list, terrain: "plains", rules, rng });
+        assert.ok(place.name !== "Far Town", "a roll never picks an unmeasured place");
+      }
+    });
+    it("the Faerûn list: unique ids and names, a known size and a region for every place", () => {
+      assert.ok(FAERUN_PLACES.length >= 150);
+      assert.equal(new Set(FAERUN_PLACES.map(p => p.id)).size, FAERUN_PLACES.length, "ids are unique");
+      assert.equal(new Set(FAERUN_PLACES.map(p => p.name.toLowerCase())).size, FAERUN_PLACES.length, "names are unique");
+      for (const p of FAERUN_PLACES) {
+        assert.ok(/^[a-z0-9-]+$/.test(p.id), `${p.id}: a plain id (record keys and flags)`);
+        assert.ok(["hamlet", "village", "town", "city", "metropolis"].includes(p.size), `${p.id}: size`);
+        assert.ok(p.region, `${p.id}: region`);
+      }
     });
     it("a full build takes the founding building to its most (four watchtowers)", () => {
       const r = fullBuild(RIVER_KEEP, { rules, catalog });

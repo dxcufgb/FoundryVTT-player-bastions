@@ -35,7 +35,9 @@
       <div class="dxpb-form-grid">
         <label>{{localize "DXPB.Q.terrain"}}<select name="loc.terrain">{{#each terrains}}<option value="{{k}}" {{#if sel}}selected{{/if}}>{{label}}</option>{{/each}}</select></label>
         <label>{{localize "DXPB.Q.site"}}<select name="loc.site">{{#each sites}}<option value="{{k}}" {{#if sel}}selected{{/if}}>{{label}}</option>{{/each}}</select></label>
-        <label>{{localize "DXPB.Q.settlement"}}<input type="text" name="loc.settlementName" value="{{a.location.settlement.name}}"></label>
+        <label>{{localize "DXPB.Q.settlement"}}<input type="text" name="loc.settlementName" value="{{a.location.settlement.name}}" list="dxpb-place-names"></label>
+        {{#if placeNames.length}}<datalist id="dxpb-place-names">{{#each placeNames}}<option value="{{name}}">{{region}}</option>{{/each}}</datalist>
+        <p class="dxpb-muted">{{localize "DXPB.Places.WizardHint"}}</p>{{/if}}
         <label>{{localize "DXPB.Q.settlementSize"}}<select name="loc.settlementSize">{{#each sizes}}<option value="{{k}}" {{#if sel}}selected{{/if}}>{{label}}</option>{{/each}}</select></label>
         <label>{{localize "DXPB.Q.distance"}}<input type="number" min="0" name="loc.settlementDistance" value="{{a.location.settlement.distance}}"></label>
         <label>{{localize "DXPB.Q.road"}}<select name="loc.road">{{#each roads}}<option value="{{k}}" {{#if sel}}selected{{/if}}>{{label}}</option>{{/each}}</select></label>

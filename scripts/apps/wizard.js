@@ -16,6 +16,8 @@ import { FORCES } from "../data/tables.js";
 import { GROUPS, SIZES, SIZE_LABELS } from "../data/catalog.js";
 import { systemContext } from "../context.js";
 import { pickPoint, settlementsNear, sceneDistance } from "../marker.js";
+import { FAERUN_PLACES } from "../data/faerun.js";
+import { placeByName, placesOn, placeDistance, ensurePlaceMarked } from "../gazetteer.js";
 import { BastionSheet } from "./bastion-sheet.js";
 
 /** A ground texture's picture, for the battle map ground tiles. */
@@ -112,6 +114,8 @@ export class FoundingWizard extends HandlebarsApplicationMixin(ApplicationV2) {
       sceneName: scene?.name ?? "", markerSet: !!point, markerX: Math.round(point?.x ?? 0), markerY: Math.round(point?.y ?? 0),
       units: scene?.grid?.units ?? "",
       settlements: point && scene ? settlementsNear(scene, point).slice(0, 12) : [],
+      // The place list's names, offered while typing the settlement's name.
+      placeNames: placesOn() ? FAERUN_PLACES.map(p => ({ name: p.name, region: p.region })) : [],
       terrains: opts(TERRAINS, a.location.terrain), sites: opts(SITES, a.location.site),
       sizes: opts(SETTLEMENT_SIZES, a.location.settlement?.size), roads: opts(ROADS, a.location.road),
       waterways: opts(WATERWAYS, a.location.waterway), waters: opts(WATER_ON_SITE, a.location.waterOnSite),
@@ -179,9 +183,12 @@ export class FoundingWizard extends HandlebarsApplicationMixin(ApplicationV2) {
       for (const k of ["terrain", "site", "road", "waterway", "waterOnSite", "climate", "land", "danger", "visibility", "political"]) {
         if (d.loc[k] !== undefined) l[k] = d.loc[k];
       }
+      const renamed = d.loc.settlementName !== undefined && d.loc.settlementName !== l.settlement.name;
       if (d.loc.settlementName !== undefined) l.settlement.name = d.loc.settlementName;
       if (d.loc.settlementSize !== undefined) l.settlement.size = d.loc.settlementSize;
       if (d.loc.settlementDistance !== undefined) l.settlement.distance = Math.max(0, Number(d.loc.settlementDistance) || 0);
+      // A name from the place list: its size, and its distance once it stands on the Bastion's map (asked for when not).
+      if (renamed) this.#usePlace();
       if (d.loc.res) l.resources = Object.entries(d.loc.res).filter(([, v]) => v).map(([k]) => k);
     }
     // The first building follows the structure's suggestion until the GM picks one; a pick stays when the structure
@@ -221,7 +228,36 @@ export class FoundingWizard extends HandlebarsApplicationMixin(ApplicationV2) {
       this.answers.location.settlement.name = near.name;
       this.answers.location.settlement.distance = near.distance;
     }
+    // A settlement from the place list is measured again from the new point (and marked on this map if it isn't).
+    this.askedPlace = null;
+    this.#usePlace();
     this.render();
+  }
+
+  /**
+   * The settlement's name is a place of the place list: its size is taken, and its distance is measured from the
+   * marker once the place stands on the marker's scene. When it doesn't, the GM is asked once (per place and scene)
+   * to mark it there; the wizard updates when they do.
+   */
+  #usePlace() {
+    const l = this.answers.location;
+    const place = placesOn() ? placeByName(l.settlement?.name) : null;
+    if (!place) return;
+    if (SETTLEMENT_SIZES[place.size]) l.settlement.size = place.size;
+    const marker = this.answers.marker;
+    const measure = () => {
+      const d = marker?.x !== null && marker?.x !== undefined ? placeDistance({ marker }, place.id) : null;
+      if (d === null) return false;
+      l.settlement.distance = d;
+      return true;
+    };
+    if (measure() || !game.user.isGM) return;
+    const asked = `${place.id}@${marker?.sceneUuid ?? ""}`;
+    if (this.askedPlace === asked) return;
+    this.askedPlace = asked;
+    ensurePlaceMarked(place.id, { sceneUuid: marker?.sceneUuid ?? null })
+      .then(ok => { if (ok && placeByName(this.answers.location.settlement?.name)?.id === place.id && measure()) this.render(); })
+      .catch(err => console.warn("dxcufgbs-player-bastions | place mark", err));
   }
 
   static #onSettlement(event, target) {
@@ -230,6 +266,8 @@ export class FoundingWizard extends HandlebarsApplicationMixin(ApplicationV2) {
     if (!note) return;
     this.answers.location.settlement.name = note.text || note.entry?.name || "";
     this.answers.location.settlement.distance = sceneDistance(scene, this.answers.marker, note) ?? 0;
+    const place = placesOn() ? placeByName(this.answers.location.settlement.name) : null;
+    if (place && SETTLEMENT_SIZES[place.size]) this.answers.location.settlement.size = place.size;
     this.render();
   }
 

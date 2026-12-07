@@ -184,7 +184,8 @@ const fill = (text, vars) => String(text ?? "").replace(/\{(\w+)\}/g, (m, k) => 
  */
 export function rollPlace(where, difficulty, { settlements = [], terrain, rules, rng = Math.random } = {}) {
   const wantTown = where === "settlement" || (where === "either" && rng() < 0.5);
-  const list = (settlements ?? []).filter(s => s?.name);
+  // Only places whose distance is known: one that isn't on the Bastion's map yet can't be reached by a roll.
+  const list = (settlements ?? []).filter(s => s?.name && s.distance !== null && s.distance !== undefined && Number.isFinite(Number(s.distance)));
   if (wantTown && list.length) {
     const reach = rules?.questMaxMiles?.[difficulty] ?? 60;
     const near = list.filter(s => (Number(s.distance) || 0) <= reach);

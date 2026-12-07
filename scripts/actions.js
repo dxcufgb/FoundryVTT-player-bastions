@@ -420,14 +420,23 @@ export const ACTIONS = {
     return { ok: true };
   },
 
-  /** The GM makes a settlement ask for a route now (key from tradeSettlements; goods optional, else rolled). Needs a Trading Post. */
-  async requestTradeRoute({ entryId, key, goods }, user) {
+  /**
+   * The GM makes a settlement ask for a route now (key from tradeSettlements; goods optional, else rolled). Needs a
+   * Trading Post. A place whose distance isn't known (not on the Bastion's map) takes `distance` (miles) from the GM.
+   */
+  async requestTradeRoute({ entryId, key, goods, distance }, user) {
     gmOnly(user);
     const { entry, record } = load(entryId);
     const { stats } = statsFor(record);
     if (stats.trade.capacity <= 0) return { ok: false, reason: t("Trade.NeedPost") };
-    const settlement = tradeCandidates(record, tradeSettlements(record), { ...rules(), tradeMaxMiles: Infinity }).find(s => s.key === key);
+    let settlement = tradeCandidates(record, tradeSettlements(record), { ...rules(), tradeMaxMiles: Infinity }, { unknown: true })
+      .find(s => s.key === key);
     if (!settlement) return { ok: false, reason: t("Trade.NoSettlement") };
+    if (settlement.distance === null || settlement.distance === undefined) {
+      const miles = Number(distance);
+      if (!Number.isFinite(miles) || miles < 0) return { ok: false, reason: t("Places.NeedMiles") };
+      settlement = { ...settlement, distance: Math.min(5000, Math.round(miles)) };
+    }
     const id = randomId();
     const route = makeRequest(settlement, stats, rules(), { turn: record.turn?.number ?? 0, id, goods });
     await patchRecord(entry, { [`tradeRoutes.${id}`]: route, ...rememberSize(structuredClone(record), route) });

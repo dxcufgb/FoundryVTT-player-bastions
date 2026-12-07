@@ -14,7 +14,7 @@ fields live in the GitHub wiki (`FoundryVTT-player-bastions.wiki`): update the w
 ## Layout
 - `scripts/data/` – pure data: `location.js` (wizard questions and effects), `structures.js`, `catalog.js` (94 expansions plus legacy wall entries,
   tiers, `levels()` / `MAX_LEVELS` for industries, `ENLARGE`), `tables.js` (dispatch methods, forces, merchant tiers, visitors, fallback events, guests, treasure),
-  `rules.js` (every number, `mergeRules`), `grounds.js` (grounds sizes, footprint per expansion, wall layers),
+  `rules.js` (every number, `mergeRules`), `faerun.js` (`FAERUN_PLACES`: { id, name, size, region }), `grounds.js` (grounds sizes, footprint per expansion, wall layers),
   `map-style.js` (textures by terrain, floors and furnishings by building, wall-band crops).
 - `scripts/core/` – the pure engine (no Foundry globals; Node-testable): `catalog.js` (overrides, prerequisites,
   `featureEffects`, road tier), `stats.js` (`computeStats` with breakdowns), `siege.js` (holdout model, live siege day),
@@ -92,6 +92,14 @@ fields live in the GitHub wiki (`FoundryVTT-player-bastions.wiki`): update the w
   `apps/quest-pin.js` (`QuestPinApp`: scene dropdown → Go to scene → location + pick the point). Actions `rollQuests`,
   `endQuest`, `pinQuest` (GM), `questOp` (owners: accept, decline, abandon). Tab "quests" (`questsPage`, facilities-page.js).
   Setting `questsEachTurn`. `scripts/items.js`: `randomMagicItem(rarity, { consumable })` (treasure events and quests).
+- Place list: `scripts/gazetteer.js` (setting `places` "faerun"/"off"; hidden `placeMarks` { <placeId>: { sceneId, noteId } }).
+  A place is marked by a note flagged `place` or any note of its name (`normName`) on any scene; `autoMarkPlaces`
+  (responsible GM, ready and debounced on note/scene changes) remembers them. `placeSettlements(record)` feeds
+  `settlementList(record, notes, places)` (key `faerun:<id>`, `source: "faerun"`, distance null unless marked on the
+  marker's scene). Rolls (`tradeCandidates`, `rollPlace`) skip unknown distances; the GM's dialogs pass `{ unknown: true }`.
+  Whenever the GM uses an unmarked place (wizard settlement name, Add settlement, New request) `ensurePlaceMarked` asks
+  through `PlacePinApp.ask` (apps/quest-pin.js; `QuestPinApp` extends it). `requestTradeRoute` takes `distance` for one
+  off the Bastion's map.
 - `scripts/tests/` – `core-tests.js` (shared engine tests), `quench.js` (Quench batches + built-in runner); `tests/run-node.mjs`.
 
 ## Invariants

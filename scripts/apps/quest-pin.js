@@ -7,45 +7,57 @@ import { placeText } from "../quests.js";
 const { ApplicationV2, HandlebarsApplicationMixin } = foundry.applications.api;
 
 /**
- * The GM places a quest's pin by hand when its place couldn't be found on a map: pick a scene, "Go to scene" opens it,
- * then the dialog shows the place's name and a button that picks the point on the map (marker.js pickPoint) and pins
- * it there (action pinQuest). One window per quest.
+ * The GM puts a place on a map by hand when it couldn't be found there: pick a scene, "Go to scene" opens it, then the
+ * dialog shows the place's name and a button that picks the point on the map (marker.js pickPoint) and hands it to
+ * `onPick(point)` (which returns { ok, reason }). One window per key. `PlacePinApp.ask(options)` resolves to the
+ * picked point once it is placed, or null when the window is closed first.
+ *
+ * Options: { key, title, subtitle, name, hint, sceneId, onPick }.
  */
-export class QuestPinApp extends HandlebarsApplicationMixin(ApplicationV2) {
+export class PlacePinApp extends HandlebarsApplicationMixin(ApplicationV2) {
   static instances = new Map();
 
-  static open(entryId, questId) {
+  static open(options) {
     if (!game.user.isGM) return null;
-    const key = `${entryId}.${questId}`;
-    let app = this.instances.get(key);
+    let app = this.instances.get(options.key);
     if (!app) {
-      app = new this({ entryId, questId });
-      this.instances.set(key, app);
+      app = new this(options);
+      this.instances.set(options.key, app);
     }
     app.render({ force: true });
     return app;
   }
 
+  /** Opens the dialog and waits: the point placed, or null when the GM closes it without placing one. */
+  static ask(options) {
+    const app = this.open(options);
+    if (!app) return Promise.resolve(null);
+    return new Promise(resolve => app.waiting.push(resolve));
+  }
+
   constructor(options = {}) {
     super(options);
-    this.entryId = options.entryId;
-    this.questId = options.questId;
-    const record = getRecord(getEntry(this.entryId));
-    /** The scene chosen in the dropdown: the Bastion's map first, else the one on screen. */
-    this.sceneId = (record?.marker?.sceneUuid ? fromUuidSync(record.marker.sceneUuid)?.id : null) ?? canvas?.scene?.id ?? game.scenes?.contents[0]?.id ?? "";
+    this.key = options.key;
+    this.place = { title: options.title ?? options.name ?? "", subtitle: options.subtitle ?? "", name: options.name ?? "",
+      hint: options.hint ?? t("Places.PinHint") };
+    this.onPick = options.onPick;
+    /** The scene chosen in the dropdown: the one asked for, else the one on screen. */
+    this.sceneId = options.sceneId ?? canvas?.scene?.id ?? game.scenes?.contents[0]?.id ?? "";
     /** Set once the GM went to the chosen scene: the place's name and the pin button show. */
     this.went = false;
+    this.waiting = [];
+    this.placed = null;
   }
 
   static DEFAULT_OPTIONS = {
-    id: "dxpb-quest-pin-{id}",
+    id: "dxpb-place-pin-{id}",
     classes: ["dxpb", "dxpb-quest-pin"],
     tag: "div",
-    window: { title: "DXPB.Quests.PinTitle", icon: "fa-solid fa-location-crosshairs", resizable: false },
+    window: { title: "DXPB.Places.PinTitle", icon: "fa-solid fa-location-crosshairs", resizable: false },
     position: { width: 420, height: "auto" },
     actions: {
-      goScene: QuestPinApp.#onGoScene,
-      pickPin: QuestPinApp.#onPickPin
+      goScene: PlacePinApp.#onGoScene,
+      pickPin: PlacePinApp.#onPickPin
     }
   };
 
@@ -53,20 +65,21 @@ export class QuestPinApp extends HandlebarsApplicationMixin(ApplicationV2) {
 
   _onClose(options) {
     super._onClose(options);
-    QuestPinApp.instances.delete(`${this.entryId}.${this.questId}`);
+    PlacePinApp.instances.delete(this.key);
+    for (const resolve of this.waiting.splice(0)) resolve(this.placed);
   }
 
-  get quest() {
-    return getRecord(getEntry(this.entryId))?.quests?.[this.questId] ?? null;
+  /** False when what is being placed is gone (a quest that left the board): the dialog says so. */
+  get valid() {
+    return true;
   }
 
   async _prepareContext() {
-    const quest = this.quest;
-    if (!quest) return { missing: true };
+    if (!this.valid) return { missing: true };
     const scenes = (game.scenes?.contents ?? []).slice().sort((a, b) => a.name.localeCompare(b.name))
-      .map(s => ({ id: s.id, name: s.name, selected: s.id === this.sceneId }));
-    return { title: quest.title, place: quest.place?.name ?? "", placeText: placeText(quest), scenes, went: this.went,
-      sceneName: game.scenes?.get(this.sceneId)?.name ?? "" };
+      .map(s => ({ id: s.id, name: s.navName || s.name, selected: s.id === this.sceneId }));
+    return { title: this.place.title, place: this.place.name, placeText: this.place.subtitle, hint: this.place.hint, scenes,
+      went: this.went, sceneName: game.scenes?.get(this.sceneId)?.name ?? "" };
   }
 
   _onRender(context, options) {
@@ -78,16 +91,16 @@ export class QuestPinApp extends HandlebarsApplicationMixin(ApplicationV2) {
   /** Opens the chosen scene and shows the place's name with the pin button. */
   static async #onGoScene() {
     const scene = game.scenes?.get(this.element.querySelector("select[data-scene]")?.value ?? this.sceneId);
-    if (!scene) return ui.notifications.warn(t("Quests.NoScene"));
+    if (!scene) return ui.notifications.warn(t("Places.NoScene"));
     this.sceneId = scene.id;
     await scene.view();
     this.went = true;
     this.render();
   }
 
-  /** Picks a point on the scene on screen and pins the quest there. */
+  /** Picks a point on the scene on screen and places the pin there. */
   static async #onPickPin() {
-    if (!this.quest) return this.close();
+    if (!this.valid) return this.close();
     if (canvas.scene?.id !== this.sceneId) {
       const scene = game.scenes?.get(this.sceneId);
       if (scene) await scene.view();
@@ -96,10 +109,38 @@ export class QuestPinApp extends HandlebarsApplicationMixin(ApplicationV2) {
     const point = await pickPoint();
     await this.maximize();
     if (!point) return;
-    const res = await request("pinQuest", { entryId: this.entryId, questId: this.questId, ...point });
-    if (res?.ok) {
-      ui.notifications.info(t("Quests.Pinned", { title: this.quest?.title ?? "" }));
-      this.close();
-    } else if (res?.reason) ui.notifications.warn(res.reason);
+    const res = await this.onPick?.(point);
+    if (res?.ok === false) {
+      if (res.reason) ui.notifications.warn(res.reason);
+      return;
+    }
+    this.placed = point;
+    ui.notifications.info(t("Places.Pinned", { name: this.place.name }));
+    this.close();
+  }
+}
+
+/** A quest's GM-only pin, placed by hand (action pinQuest). One window per quest. */
+export class QuestPinApp extends PlacePinApp {
+  static open(entryId, questId) {
+    const record = getRecord(getEntry(entryId));
+    const quest = record?.quests?.[questId];
+    if (!quest) return null;
+    const sceneId = record?.marker?.sceneUuid ? fromUuidSync(record.marker.sceneUuid)?.id : undefined;
+    return super.open.call(this, {
+      key: `${entryId}.${questId}`, title: quest.title, subtitle: placeText(quest), name: quest.place?.name ?? "",
+      hint: t("Quests.PinHint"), sceneId, entryId, questId,
+      onPick: point => request("pinQuest", { entryId, questId, ...point })
+    });
+  }
+
+  constructor(options = {}) {
+    super(options);
+    this.entryId = options.entryId;
+    this.questId = options.questId;
+  }
+
+  get valid() {
+    return !!getRecord(getEntry(this.entryId))?.quests?.[this.questId];
   }
 }

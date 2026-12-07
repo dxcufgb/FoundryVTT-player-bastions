@@ -18,6 +18,7 @@ import { syncLayout } from "../core/layout.js";
 import { buildMap, planFor, wallData, lightData, mapScene, fileMaps } from "../map.js";
 import { EXPANSIONS } from "../data/catalog.js";
 import { INHABITANTS, codexUuid, CODEX_PACK } from "../core/codex.js";
+import { markPlace, placeMarks, placeSettlements, placeDistance, ensurePlaceMarked, invalidatePlaces, autoMarkPlaces } from "../gazetteer.js";
 
 /**
  * Self-verification. Two Quench batches:
@@ -1633,6 +1634,34 @@ export function registerQuench(quench) {
         const h = api.siegeHoldout(entryId, "bandits");
         assert.ok(h.days > 0);
         assert.ok(FORCES.bandits);
+      });
+
+      it("places of the place list: a note of the name marks one, the GM marks another, distances from the marker", async () => {
+        const marks = foundry.utils.deepClone(game.settings.get(MODULE_ID, "placeMarks"));
+        const places = game.settings.get(MODULE_ID, "places");
+        const map = await Scene.create({ name: `${PREFIX} Places`, width: 3000, height: 3000, grid: { type: 0, size: 50, distance: 10, units: "mi" } });
+        try {
+          await game.settings.set(MODULE_ID, "places", "faerun");
+          await map.createEmbeddedDocuments("Note", [{ x: 1500, y: 1000, text: "Waterdeep" }]);
+          invalidatePlaces();
+          assert.equal(placeMarks("waterdeep", map.id).length, 1, "a note with the name marks the place");
+          await autoMarkPlaces();
+          assert.ok(game.settings.get(MODULE_ID, "placeMarks").waterdeep, "the mark is remembered");
+          const mark = await markPlace("candlekeep", { sceneUuid: map.uuid, x: 1000, y: 1500 });
+          assert.equal(map.notes.get(mark.noteId)?.getFlag(MODULE_ID, "place"), "candlekeep");
+          const record = { marker: { sceneUuid: map.uuid, x: 1000, y: 1000 } };
+          assert.equal(placeDistance(record, "candlekeep"), 100, "500 px at 50 px a square of 10 miles");
+          assert.equal(placeDistance(record, "waterdeep"), 100);
+          assert.equal(placeDistance(record, "daggerford"), null, "an unmarked place has no distance");
+          const listed = placeSettlements(record);
+          assert.equal(listed.find(p => p.id === "candlekeep").distance, 100);
+          assert.isTrue(await ensurePlaceMarked("candlekeep", { sceneUuid: map.uuid }), "already marked: nothing asked");
+        } finally {
+          await map.delete();
+          await game.settings.set(MODULE_ID, "placeMarks", marks);
+          await game.settings.set(MODULE_ID, "places", places);
+          invalidatePlaces();
+        }
       });
 
       it("lists the Bastion among all Bastions", () => {

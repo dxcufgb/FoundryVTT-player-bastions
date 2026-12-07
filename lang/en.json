@@ -616,6 +616,12 @@
       "QuestsEachTurn": {
         "Name": "Roll for quests every turn",
         "Hint": "An Adventurers' Guild's board is rolled again at the end of every Bastion turn (offers nobody took are replaced). Off: the GM rolls with the button on the Quest Board tab."
+      },
+      "Places": {
+        "Name": "Place list",
+        "Hint": "Every place of the list (towns and cities of Faerûn) is offered as a settlement to trade with and send quests to. A place counts as marked when a map note with its name stands on a scene; the GM is asked to mark one when it is used and isn't. Random requests and quests only go to places marked on the Bastion's own map. Off: only the GM's list and map notes.",
+        "Faerun": "Faerûn",
+        "Off": "Off"
       }
     },
     "SelfTest": {
@@ -981,7 +987,8 @@
       "Source": {
         "home": "the Bastion's settlement",
         "gm": "added by the GM",
-        "map": "on the map"
+        "map": "on the map",
+        "faerun": "from the place list"
       },
       "Seek": "Seek a trade route here: the party travels there to negotiate, and the GM signs",
       "SeekShort": "Seek a route",
@@ -1104,14 +1111,31 @@
       "PinName": "Quest: {title}",
       "PinTitle": "Place a quest pin",
       "PinHint": "This place isn't on any map yet. Choose the scene it belongs on and go there, then place the pin (only the GM sees it).",
+      "NoPoint": "No point was picked."
+    },
+    "Places": {
+      "PinTitle": "Place on a map",
+      "PinHint": "This place isn't on any map yet. Pick a scene, go there, then click where it stands.",
+      "MarkHint": "This settlement isn't marked on any map yet. Pick the scene where it stands, go there and click its spot: a map note marks it from then on.",
+      "MarkHintScene": "This settlement isn't marked on the Bastion's map ({scene}) yet, so its distance can't be measured. Go to the scene where it stands and click its spot: a map note marks it from then on. Mark it on {scene} to measure the distance.",
+      "NoScene": "Pick a scene first.",
+      "Pinned": "{name} is on the map.",
+      "Gone": "What was being placed is gone.",
       "Scene": "Scene",
       "GoScene": "Go to scene",
       "Location": "Location",
-      "PinOn": "Click the place on {scene}.",
-      "PickPin": "Place the pin",
-      "Pinned": "Pinned: {title}.",
-      "NoScene": "Choose a scene first.",
-      "NoPoint": "No point was picked."
+      "PinOn": "Place it on {scene}:",
+      "PickPin": "Pick the spot",
+      "FromList": "From the place list",
+      "NotFromList": "(type a name instead)",
+      "ListHint": "A place from the list that isn't on the Bastion's map yet is marked there first, and its distance measured.",
+      "NotOnMap": "not marked yet",
+      "NotOnThisMap": "not on the Bastion's map",
+      "Unmarked": "Not on the Bastion's map",
+      "MilesIfAway": "Miles, for a place not on the Bastion's map",
+      "RequestHint": "A place not on the Bastion's map is marked first; if it stays off that map, the miles above are its distance.",
+      "NeedMiles": "How far away is it? Give the distance in miles.",
+      "WizardHint": "Type or pick a name from the place list: its size is filled in, and once it is marked on this map its distance is measured (you are asked to mark it when it isn't)."
     },
     "Save": "Save",
     "Impossible": "Can't be built here ({n})",

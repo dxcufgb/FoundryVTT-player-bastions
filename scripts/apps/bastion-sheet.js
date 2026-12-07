@@ -21,6 +21,7 @@ import { quoteDispatch, orderCount } from "../core/dispatch.js";
 import { partyDistance } from "../marker.js";
 import { facilitiesPage, systemFacilityCatalog, tradeRoutesPage, questsPage } from "./facilities-page.js";
 import { tradeSettlements } from "../trade.js";
+import { PLACES, ensurePlaceMarked, placeDistance, placeOptions } from "../gazetteer.js";
 import { routesOf } from "../core/trade.js";
 import { questsOf, boardLevel } from "../core/quests.js";
 import { rewardText, showQuestPin } from "../quests.js";
@@ -854,24 +855,49 @@ export class BastionSheet extends HandlebarsApplicationMixin(ApplicationV2) {
     if (res?.ok) announceRoute(res, place.name);
   }
 
-  /** The GM adds a settlement to trade with, or edits one: name, distance in miles, size. */
+  /**
+   * The GM adds a settlement to trade with, or edits one: name, distance in miles, size. A place from the place list
+   * fills name and size; the GM is asked to mark it on the Bastion's map when it isn't, and its distance is measured there.
+   */
   static async #onSettlementEdit(event, target) {
     if (!game.user.isGM) return;
     const id = target.closest("[data-id]")?.dataset.id || "";
     const record = getRecord(getEntry(this.entryId));
     const cur = record?.settlements?.[id] ?? { name: "", distance: 20, size: "village" };
     const { SETTLEMENT_SIZES } = await import("../data/location.js");
+    const listed = PLACES.size && setting("places") !== "off";
     const content = `<div class="dxpb-plan">
+      ${listed ? `<label>${t("Places.FromList")}<select name="place"><option value="">${t("Places.NotFromList")}</option>${placeOptions()}</select></label>` : ""}
       <label>${t("Trade.SettlementNameLabel")}<input type="text" name="name" value="${escapeHTML(cur.name)}" required autofocus></label>
       <label>${t("Trade.DistanceLabel")}<input type="number" name="distance" min="0" step="1" value="${Number(cur.distance) || 0}"></label>
       <label>${t("Trade.SizeLabel")}<select name="size">${Object.entries(SETTLEMENT_SIZES)
         .map(([k, v]) => `<option value="${k}" ${k === cur.size ? "selected" : ""}>${v.label}</option>`).join("")}</select></label>
-      <p class="dxpb-muted">${t("Trade.SettlementHint")}</p></div>`;
+      <p class="dxpb-muted">${t("Trade.SettlementHint")}${listed ? ` ${t("Places.ListHint")}` : ""}</p></div>`;
     const result = await DialogV2.prompt({
       window: { title: t(id ? "Trade.EditSettlement" : "Trade.AddSettlement") }, content,
+      // Picking a place fills its name and size (and its distance, when it is already marked on the Bastion's map).
+      render: (ev, dialog) => {
+        const form = (dialog.element ?? dialog).querySelector?.("form");
+        form?.elements.place?.addEventListener("change", e => {
+          const place = PLACES.get(String(e.currentTarget.value).replace(/^faerun:/, ""));
+          if (!place) return;
+          form.elements.name.value = place.name;
+          if (SETTLEMENT_SIZES[place.size]) form.elements.size.value = place.size;
+          const d = placeDistance(record, place.id);
+          if (d !== null) form.elements.distance.value = d;
+        });
+      },
       ok: { label: t("Save"), callback: (ev, button) => new foundry.applications.ux.FormDataExtended(button.form).object }
     }).catch(() => null);
     if (!result) return;
+    const placeId = String(result.place ?? "").replace(/^faerun:/, "");
+    delete result.place;
+    if (PLACES.has(placeId)) {
+      // A place from the list is used: it should stand on the Bastion's map, where its distance is measured.
+      await ensurePlaceMarked(placeId, { sceneUuid: record.marker?.sceneUuid ?? null });
+      const d = placeDistance(getRecord(getEntry(this.entryId)), placeId);
+      if (d !== null) result.distance = d;
+    }
     await BastionSheet.#run("saveSettlement", { entryId: this.entryId, settlement: { ...result, id: id || undefined } });
   }
 
@@ -886,26 +912,46 @@ export class BastionSheet extends HandlebarsApplicationMixin(ApplicationV2) {
     if (ok) await BastionSheet.#run("removeSettlement", { entryId: this.entryId, id });
   }
 
-  /** The GM has a settlement ask for a route now. */
+  /**
+   * The GM has a settlement ask for a route now. Every place of the place list can be chosen: one not marked on the
+   * Bastion's map is marked first (the GM is asked to), else the miles typed in are its distance.
+   */
   static async #onTradeRequest() {
     if (!game.user.isGM) return;
-    const record = getRecord(getEntry(this.entryId));
+    let record = getRecord(getEntry(this.entryId));
     const { tradeCandidates } = await import("../core/trade.js");
     const { TRADE_GOODS } = await import("../data/tables.js");
     if (!(statsFor(record).stats.trade?.capacity > 0)) return ui.notifications.warn(t("Trade.NeedPost"));
-    const list = tradeCandidates(record, tradeSettlements(record), { ...rules(), tradeMaxMiles: Infinity });
+    const list = tradeCandidates(record, tradeSettlements(record), { ...rules(), tradeMaxMiles: Infinity }, { unknown: true });
     if (!list.length) return ui.notifications.warn(t("Trade.NoSettlement"));
+    const known = s => s.distance !== null && s.distance !== undefined;
+    const option = s => `<option value="${escapeHTML(s.key)}">${escapeHTML(s.name)} (${known(s) ? `${s.distance} mi`
+      : t(s.marked ? "Places.NotOnThisMap" : "Places.NotOnMap")})</option>`;
+    const near = list.filter(known);
+    const away = list.filter(s => !known(s));
     const content = `<div class="dxpb-plan">
-      <label>${t("Trade.Settlement")}<select name="key">${list.map(s => `<option value="${escapeHTML(s.key)}">${escapeHTML(s.name)} (${s.distance} mi)</option>`).join("")}</select></label>
+      <label>${t("Trade.Settlement")}<select name="key">${near.map(option).join("")}${away.length
+        ? `<optgroup label="${escapeHTML(t("Places.Unmarked"))}">${away.map(option).join("")}</optgroup>` : ""}</select></label>
+      <label>${t("Places.MilesIfAway")}<input type="number" name="distance" min="0" step="1" value="30"></label>
       <label>${t("Trade.GoodsLabel")}<select name="goods"><option value="">${t("Trade.GoodsRandom")}</option>${Object.keys(TRADE_GOODS)
         .map(k => `<option value="${k}">${t(`Trade.Goods.${k}`)}</option>`).join("")}</select></label>
-      <p class="dxpb-muted">${t("Trade.NewRequestHint")}</p></div>`;
+      <p class="dxpb-muted">${t("Trade.NewRequestHint")} ${t("Places.RequestHint")}</p></div>`;
     const result = await DialogV2.prompt({
       window: { title: t("Trade.NewRequest") }, content,
       ok: { label: t("Trade.NewRequest"), callback: (ev, button) => new foundry.applications.ux.FormDataExtended(button.form).object }
     }).catch(() => null);
     if (!result?.key) return;
-    await BastionSheet.#run("requestTradeRoute", { entryId: this.entryId, key: result.key, goods: result.goods || undefined });
+    let distance;
+    const chosen = list.find(s => s.key === result.key);
+    if (chosen && !known(chosen)) {
+      if (chosen.source === "faerun") {
+        await ensurePlaceMarked(chosen.id, { sceneUuid: record.marker?.sceneUuid ?? null });
+        record = getRecord(getEntry(this.entryId));
+        distance = placeDistance(record, chosen.id) ?? undefined;
+      }
+      if (distance === undefined) distance = Math.max(0, Math.round(Number(result.distance) || 0));
+    }
+    await BastionSheet.#run("requestTradeRoute", { entryId: this.entryId, key: result.key, goods: result.goods || undefined, distance });
   }
 
   /** The GM rolls the Adventurers' Guild's board: offers nobody took are replaced. */
