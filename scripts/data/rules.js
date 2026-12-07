@@ -113,6 +113,31 @@ export const DEFAULT_RULES = {
   tradeRequestTurns: 3,
   tradeMaxMiles: 150,
   tradeRaid: { safe: 0, frontier: 5, wild: 10, hostile: 20 },
+  /** Quests (only with an Adventurers' Guild, core/quests.js). A roll fills up to questSlots places on the board, each
+   *  with the chance questOddsSmall (a Bastion just founded) rising to questOddsFull (everything its site allows built),
+   *  plus questOddsPerLevel for every guild level above the first. Offered quests stay questOfferTurns turns. */
+  questSlots: 9,
+  questOddsSmall: 0.07,
+  questOddsFull: 0.68,
+  questOddsPerLevel: 0.02,
+  questOfferTurns: 2,
+  /** Difficulty (d100, never the Bastion's size): the highest roll for each step */
+  questDifficulty: { trivial: 30, easy: 60, moderate: 82, hard: 95, deadly: 100 },
+  /** Gold for a quest at party levels 1–4, by difficulty (dice), times questGoldTier for levels 1–4, 5–10, 11–16, 17–20 */
+  questGold: { trivial: "2d10", easy: "4d10+10", moderate: "1d4*50", hard: "2d4*75", deadly: "3d6*50" },
+  questGoldTier: [1, 5, 20, 60],
+  /** The chance (%) a quest also gives an item, and the item's rarity odds at levels 1–4 (every level tier above
+   *  moves each rarity one step up: uncommon at 5–10 is rare, and so on; only a deadly quest reaches legendary) */
+  questItemChance: { trivial: 0, easy: 10, moderate: 20, hard: 35, deadly: 60 },
+  questItemRarity: {
+    easy: { common: 100 },
+    moderate: { common: 70, uncommon: 30 },
+    hard: { common: 30, uncommon: 60, rare: 10 },
+    deadly: { uncommon: 60, rare: 35, veryRare: 5 }
+  },
+  /** How far a quest in the wild lies (miles, dice), by difficulty; a settlement quest picks a place within questMaxMiles */
+  questMiles: { trivial: "1d6+1", easy: "2d6+3", moderate: "3d10+5", hard: "4d10+15", deadly: "6d10+25" },
+  questMaxMiles: { trivial: 12, easy: 30, moderate: 60, hard: 110, deadly: 160 },
   /** Neglect (DMG): turns without orders equal to the owners' level */
   neglect: true
 };

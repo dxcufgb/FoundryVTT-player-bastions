@@ -23,7 +23,7 @@ import { queueEffectsSync } from "./bastion-effects.js";
 import { BastionEffectsApp } from "./apps/effects-app.js";
 import { MODULE_ID, t, isResponsibleGM, clearCaches, rules, setting, SECONDS_PER_DAY, escapeHTML, clockMode, catalog } from "./util.js";
 import { registerSocket, request } from "./socket.js";
-import { registerDebugRecorder, crumb } from "./debug-recorder.js";
+import { registerDebugRecorder, crumb, ownId } from "./debug-recorder.js";
 import { debugSnapshot } from "./debug-snapshot.js";
 import { ACTIONS } from "./actions.js";
 import { allBastions, getEntry, getRecord, bastionForActor, isBastionEntry, ownerActors, canAct } from "./store.js";
@@ -37,7 +37,7 @@ import { runTurn, running } from "./turn-runner.js";
 import { buildMap, viewMap, planFor, registerMapHooks } from "./map.js";
 import { applyEvent } from "./events.js";
 import { holdout } from "./core/siege.js";
-import { FORCES, EVENTS } from "./data/tables.js";
+import { FORCES, EVENTS, QUEST_TYPES } from "./data/tables.js";
 import * as engine from "./core/index.js";
 import { registerQuench, runSelfTests } from "./tests/quench.js";
 import { registerSystemRulesSetting, postSystemRulesNotice, bindSystemRulesCard } from "./system-rules.js";
@@ -63,6 +63,9 @@ function registerSettings() {
   });
   game.settings.register(MODULE_ID, "payAsYouBuild", {
     name: "DXPB.Settings.PayAsYouBuild.Name", hint: "DXPB.Settings.PayAsYouBuild.Hint", scope: "world", config: true, type: Boolean, default: false
+  });
+  game.settings.register(MODULE_ID, "questsEachTurn", {
+    name: "DXPB.Settings.QuestsEachTurn.Name", hint: "DXPB.Settings.QuestsEachTurn.Hint", scope: "world", config: true, type: Boolean, default: false
   });
   game.settings.register(MODULE_ID, "buildPace", {
     name: "DXPB.Settings.BuildPace.Name", hint: "DXPB.Settings.BuildPace.Hint", scope: "world", config: true, type: String, default: "adventure",
@@ -402,6 +405,12 @@ function registerDebugCrumbs() {
   const routeCrumb = (entry, r) => ({ docId: id(entry), kind: r?.kind ?? null, state: r?.state ?? null, ended: r?.ended ?? null,
     quest: !!r?.questId });
   for (const name of ["tradeRouteRequested", "tradeRouteAccepted", "tradeRouteSigned", "tradeRouteEnded"]) on(name, routeCrumb);
+  on("questsRolled", (entry, r) => ({ docId: id(entry), count: Number(r?.count) || 0, removed: Number(r?.removed) || 0,
+    odds: Math.round((Number(r?.odds) || 0) * 100), scale: Math.round((Number(r?.scale) || 0) * 100) }));
+  const questCrumb = (entry, q) => ({ docId: id(entry), type: ownId(q?.type, QUEST_TYPES),
+    difficulty: ownId(q?.difficulty, ["trivial", "easy", "moderate", "hard", "deadly"]), state: ownId(q?.state, ["accepted", "ended"]),
+    outcome: ownId(q?.outcome, ["declined", "completed", "failed", "lapsed", "removed"]), pinned: !!q?.pin, quest: !!q?.questId });
+  for (const name of ["questAccepted", "questEnded"]) on(name, questCrumb);
   Hooks.once("ready", () => crumb("module.ready", { responsibleGM: isResponsibleGM(), bastions: allBastions().length, clock: clockMode() }));
 }
 

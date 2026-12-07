@@ -130,3 +130,81 @@ export const TREASURE = [
   { min: 91, max: 98, label: "Uncommon magic item", rarity: "uncommon" },
   { min: 99, max: 100, label: "Rare magic item", rarity: "rare" }
 ];
+
+/**
+ * Quests (core/quests.js). Each kind: weight on the board, a nudge to the rolled difficulty (−1, 0 or +1 step), where
+ * it goes ("settlement", "wild" or "either"), an icon, and our own wording: `title` and `brief` take {target},
+ * {place} and {giver}; targets come from `targets` by difficulty (or `targets.any`).
+ */
+export const QUEST_TYPES = {
+  escort: { weight: 12, nudge: 0, where: "settlement", icon: "fa-caravan", label: "Escort a caravan",
+    title: "Escort {target} to {place}", brief: "{giver} needs guards for {target} on the road to {place}.",
+    targets: { trivial: ["a pedlar's handcart"], easy: ["a wool merchant's wagons", "a family moving house"],
+      moderate: ["a spice caravan", "a wagon of temple silver"], hard: ["a payroll convoy", "a noble's coach"],
+      deadly: ["a shipment of dragon-bone", "a caravan the raiders have sworn to take"] } },
+  fetch: { weight: 11, nudge: -1, where: "settlement", icon: "fa-box-open", label: "Fetch an order",
+    title: "Collect {target} from {place}", brief: "{giver} has paid for {target} in {place} and needs someone to bring it back.",
+    targets: { any: ["a crate of rare inks", "a commissioned sword", "a cask of fine brandy", "a bolt of dyed silk",
+      "a sealed apothecary chest", "a set of surveyor's instruments", "a carved altar piece"] } },
+  deliver: { weight: 11, nudge: -1, where: "settlement", icon: "fa-truck-ramp-box", label: "Deliver goods",
+    title: "Deliver {target} to {place}", brief: "{giver} wants {target} delivered to {place}, intact and on time.",
+    targets: { any: ["a sealed letter", "a strongbox", "a cage of messenger birds", "medicine for a sick child",
+      "a wedding gift", "a crate of glassware", "the guild's tithe"] } },
+  bountyBeast: { weight: 10, nudge: 0, where: "wild", icon: "fa-paw", label: "Bounty on a beast",
+    title: "Hunt {target} near {place}", brief: "{giver} offers a bounty for {target} that has been seen near {place}.",
+    targets: { trivial: ["a pack of giant rats", "a wild boar"], easy: ["a wolf pack", "giant spiders"],
+      moderate: ["an owlbear", "a pair of griffons"], hard: ["a troll", "a wyvern"], deadly: ["a young dragon", "a hydra"] } },
+  bountyOutlaw: { weight: 9, nudge: 0, where: "either", icon: "fa-user-ninja", label: "Bounty on an outlaw",
+    title: "Bring in {target}", brief: "{giver} has put a price on {target}, last seen at {place}.",
+    targets: { trivial: ["a pickpocket"], easy: ["a horse thief", "a gang of poachers"], moderate: ["a highwayman and his band"],
+      hard: ["a bandit lord", "a rogue mage"], deadly: ["a cult's high priest", "a warlord's captain"] } },
+  findItem: { weight: 9, nudge: 0, where: "wild", icon: "fa-magnifying-glass", label: "Find a lost item",
+    title: "Find {target} at {place}", brief: "{giver} lost {target}; it was last known to be at {place}.",
+    targets: { any: ["a signet ring", "a ledger of debts", "a family sword", "a reliquary", "a map case", "a wizard's spellbook"] } },
+  rescue: { weight: 8, nudge: 1, where: "either", icon: "fa-person-falling", label: "Rescue or missing person",
+    title: "Find {target}", brief: "{giver} begs for help: {target} went missing near {place}.",
+    targets: { any: ["a shepherd's daughter", "a lost patrol", "a travelling scholar", "a merchant's son", "a hunting party"] } },
+  clearLair: { weight: 7, nudge: 1, where: "wild", icon: "fa-dungeon", label: "Clear a lair",
+    title: "Clear out {target} at {place}", brief: "{giver} wants {target} driven out of {place} for good.",
+    targets: { trivial: ["a kobold warren"], easy: ["a goblin den"], moderate: ["an orc camp", "a ghoul-haunted crypt"],
+      hard: ["an ogre stronghold", "a necromancer's tomb"], deadly: ["a hill giant's hall", "a vampire's crypt"] } },
+  guard: { weight: 7, nudge: 0, where: "settlement", icon: "fa-shield-halved", label: "Guard duty",
+    title: "Guard {target} in {place}", brief: "{giver} needs {target} in {place} kept safe for a few days.",
+    targets: { any: ["a harvest fair", "a visiting dignitary", "a temple's festival", "a wedding", "a gold vault during a transfer"] } },
+  investigate: { weight: 6, nudge: 0, where: "either", icon: "fa-user-secret", label: "Investigate",
+    title: "Investigate {target} at {place}", brief: "{giver} wants to know the truth behind {target} at {place}.",
+    targets: { any: ["strange lights", "a string of disappearances", "poisoned wells", "a haunting", "missing shipments"] } },
+  scout: { weight: 5, nudge: -1, where: "wild", icon: "fa-binoculars", label: "Scout or map",
+    title: "Scout {target} near {place}", brief: "{giver} will pay for a reliable account of {target} near {place}.",
+    targets: { any: ["a new road", "an old border", "a pass after the rockfall", "a marsh crossing", "a raiders' trail"] } },
+  heirloom: { weight: 4, nudge: 1, where: "wild", icon: "fa-crown", label: "Recover an heirloom",
+    title: "Recover {target} from {place}", brief: "{giver} wants {target} back from {place}, whatever guards it now.",
+    targets: { any: ["an ancestral crown", "a stolen holy symbol", "a dwarven-forged axe", "a sealed family archive"] } },
+  gather: { weight: 4, nudge: -1, where: "wild", icon: "fa-leaf", label: "Gather reagents",
+    title: "Gather {target} near {place}", brief: "{giver} needs {target} that grows only near {place}.",
+    targets: { any: ["moonflower petals", "troll-moss", "glowcap mushrooms", "silverleaf", "wyvern-thorn"] } },
+  message: { weight: 4, nudge: -1, where: "settlement", icon: "fa-envelope", label: "Carry a message",
+    title: "Carry {target} to {place}", brief: "{giver} needs {target} in {place} quickly and unread.",
+    targets: { any: ["an urgent message", "a sealed warrant", "a plea for help", "a coded report"] } }
+};
+
+/** Who posts a quest. */
+export const QUEST_GIVERS = ["a merchant", "the reeve", "a temple priest", "a worried farmer", "a guild factor",
+  "a noble's steward", "the innkeeper", "a retired captain", "a scholar", "the local lord", "a widow", "a ranger"];
+
+/** What a quest in the wild is near, by the Bastion's terrain (any terrain also draws on `any`). */
+export const QUEST_PLACES = {
+  any: ["an old watchtower", "a ruined shrine", "a crossroads gibbet", "a burnt farmstead", "a standing stone", "a barrow"],
+  plains: ["a lonely windmill", "a fording place", "a deserted village"],
+  forest: ["a woodcutters' camp", "a druids' grove", "a hollow oak"],
+  hills: ["an abandoned mine", "a hill fort", "a sheep fold"],
+  mountains: ["a collapsed pass", "a dwarven gate", "an eagle's crag"],
+  coast: ["a smugglers' cove", "a wrecked ship", "a sea cave"],
+  swamp: ["a sunken temple", "a stilt village", "a bog island"],
+  desert: ["a dry oasis", "a buried tomb", "a salt flat"],
+  arctic: ["a frozen lake", "an ice cave", "a trappers' hut"],
+  underground: ["a flooded gallery", "a fungus cavern", "a drow outpost"],
+  urban: ["the old sewers", "a burnt warehouse", "the dockside"]
+};
+
+export const COMPASS = ["N", "NE", "E", "SE", "S", "SW", "W", "NW"];

@@ -13,6 +13,8 @@ import { hiddenApproachWarning } from "./bastion-sheet.js";
 import { averageFormula } from "../core/stats.js";
 import { methodAvailable } from "../core/dispatch.js";
 import { ownerActors } from "../store.js";
+import { questsOf, boardLevel, bastionScale, questOdds, DIFFICULTIES } from "../core/quests.js";
+import { placeText, typeLabel, typeIcon, difficultyLabel, oddsSummary } from "../quests.js";
 
 const SIZE_NAMES = Object.fromEntries(Object.entries(SETTLEMENT_SIZES).map(([k, v]) => [k, v.label]));
 
@@ -448,6 +450,62 @@ export function tradeRoutesPage({ record, stats, R, mine, settlements = [] }) {
     limit: t("Trade.Limit", { free }),
     needPost: trade.capacity <= 0
   };
+}
+
+/**
+ * The Quest Board tab (the Adventurers' Guild): quests the party took first, then the offers, hardest first. Owners
+ * take, turn down or give up quests; the GM rolls the board, ends taken quests, pins places on the map and removes
+ * quests. The GM also sees the odds of the next roll.
+ */
+export function questsPage({ record, stats, R, C, mine }) {
+  const isGM = !!game.user?.isGM;
+  const level = boardLevel(stats);
+  const order = { accepted: 0, offered: 1 };
+  const quests = questsOf(record).sort((a, b) => order[a.state] - order[b.state]
+    || DIFFICULTIES.indexOf(b.difficulty) - DIFFICULTIES.indexOf(a.difficulty) || a.title.localeCompare(b.title));
+  const columns = [{ key: "difficulty", kind: "text" }, { key: "miles", kind: "num" }, { key: "reward", kind: "gp" }, { key: "item", kind: "text" }];
+  const rows = quests.map(q => {
+    const parts = [typeLabel(q.type), t("Quests.From", { giver: q.giver }), placeText(q),
+      q.state === "offered" ? t("Quests.State.offered", { turn: q.deadline }) : t("Quests.State.accepted", { turn: q.acceptedTurn ?? 0 })];
+    if (isGM && q.state === "accepted" && !q.pin) parts.push(t("Quests.NotPinned"));
+    const buttons = [];
+    const b = (action, op, icon, tip, cls = "") => buttons.push({ action, op, icon, tip: t(tip), cls });
+    if (q.state === "offered" && mine) {
+      b("questOp", "accept", "fa-check", "Quests.Accept", "dxpb-ok");
+      b("questOp", "decline", "fa-xmark", "Quests.Decline");
+    }
+    if (q.state === "accepted") {
+      if (isGM) {
+        b("questEnd", "completed", "fa-trophy", "Quests.Complete", "dxpb-ok");
+        b("questEnd", "failed", "fa-skull", "Quests.Fail");
+      }
+      if (mine) b("questOp", "abandon", "fa-flag", "Quests.Abandon");
+    }
+    if (isGM) {
+      b("questPin", null, q.pin ? "fa-location-dot" : "fa-location-crosshairs", q.pin ? "Quests.ShowPin" : "Quests.PinIt");
+      b("questEnd", "removed", "fa-trash", "Quests.Remove");
+    }
+    const raw = [difficultyLabel(q.difficulty), q.place?.distance ?? 0, q.reward?.gold ?? 0, q.reward?.itemChance ? `${q.reward.itemChance}%` : "—"];
+    return { id: q.id, state: q.state, name: q.title, brief: q.brief, subtitle: parts.filter(Boolean).join(" · "), buttons,
+      icon: typeIcon(q.type), difficulty: q.difficulty, raw, cells: raw.map((v, i) => ({ value: fmtValue(columns[i].kind, v) })) };
+  });
+  const taken = rows.filter(r => r.state === "accepted");
+  const offered = rows.length - taken.length;
+  const slots = Math.max(0, (R.questSlots ?? 9) - taken.length);
+  const out = {
+    rows, cols: columns.length, count: rows.length, needGuild: level <= 0, isGM,
+    columns: columns.map(c => ({ key: c.key, label: t(`Quests.Col.${c.key}`) })),
+    totals: columns.map(c => ({ value: c.key === "reward" ? gp(taken.reduce((n, r) => n + (r.raw[2] || 0), 0)) : "" })),
+    summary: [t("Quests.Sum", { level, offered, taken: taken.length })],
+    lastRoll: record.questRoll ? t("Quests.LastRoll", { turn: record.questRoll.turn ?? 0, n: record.questRoll.count ?? 0 }) : ""
+  };
+  if (isGM && level > 0) {
+    const scale = bastionScale(record, { rules: R, catalog: C });
+    const p = questOdds(scale, level, R);
+    const o = oddsSummary(slots, p);
+    out.odds = t("Quests.Odds", { size: Math.round(scale * 100), slots, pct: Math.round(p * 100), ...o });
+  }
+  return out;
 }
 
 /**

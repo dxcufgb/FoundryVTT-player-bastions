@@ -1,4 +1,5 @@
 import { advanceTrade, rollTradeRequest, routeTotals, rememberSize } from "./trade.js";
+import { lapsedOffers } from "./quests.js";
 import { rollFormula } from "./stats.js";
 import { advanceProjects, applyCompletion, fund, cancelHiddenApproach, ROADS_END_HIDDEN } from "./projects.js";
 import { syncLayout } from "./layout.js";
@@ -86,6 +87,15 @@ export function advanceTurn(recordIn, opts) {
     rememberSize(record, request);
     report.tradeRequest = request;
     report.lines.push(`${request.name} asks for a trade route (${request.kind === "food" ? `${request.food} food a day` : `${request.income} GP a turn`}). Answer by turn ${request.deadline}.`);
+  }
+
+  /* 3c. Quests: offers nobody took leave the board (the GM rolls for new ones) */
+  const lapsed = lapsedOffers(record, report.turn);
+  record.quests = { ...(record.quests ?? {}) };
+  if (lapsed.length) {
+    for (const q of lapsed) delete record.quests[q.id];
+    report.questsLapsed = lapsed;
+    report.lines.push(`${lapsed.length} quest offer(s) left the board untaken.`);
   }
 
   /* 4. Economy */

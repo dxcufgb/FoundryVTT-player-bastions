@@ -19,16 +19,19 @@ import { syncLayout } from "../core/layout.js";
 import { buildMap, viewMap, mapScene } from "../map.js";
 import { quoteDispatch, orderCount } from "../core/dispatch.js";
 import { partyDistance } from "../marker.js";
-import { facilitiesPage, systemFacilityCatalog, tradeRoutesPage } from "./facilities-page.js";
+import { facilitiesPage, systemFacilityCatalog, tradeRoutesPage, questsPage } from "./facilities-page.js";
 import { tradeSettlements } from "../trade.js";
 import { routesOf } from "../core/trade.js";
+import { questsOf, boardLevel } from "../core/quests.js";
+import { rewardText, showQuestPin } from "../quests.js";
+import { QuestPinApp } from "./quest-pin.js";
 import { openCodex } from "./codex-page.js";
 import { activeEffects, isInside } from "../core/effects.js";
 import { BastionEffectsApp, describeChange } from "./effects-app.js";
 
 const { ApplicationV2, HandlebarsApplicationMixin, DialogV2 } = foundry.applications.api;
 
-const TABS = ["overview", "stats", "defense", "facilities", "projects", "dispatches", "trade", "routes", "history"];
+const TABS = ["overview", "stats", "defense", "facilities", "projects", "dispatches", "trade", "routes", "quests", "history"];
 const STAT_KEYS = ["accessibility", "concealment", "security", "prosperity", "renown", "comfort"];
 
 /**
@@ -130,7 +133,11 @@ export class BastionSheet extends HandlebarsApplicationMixin(ApplicationV2) {
       tradeSeek: BastionSheet.#onTradeSeek,
       settlementEdit: BastionSheet.#onSettlementEdit,
       settlementRemove: BastionSheet.#onSettlementRemove,
-      addFacility: BastionSheet.#onAddFacility
+      addFacility: BastionSheet.#onAddFacility,
+      rollQuests: BastionSheet.#onRollQuests,
+      questOp: BastionSheet.#onQuestOp,
+      questEnd: BastionSheet.#onQuestEnd,
+      questPin: BastionSheet.#onQuestPin
     }
   };
 
@@ -163,7 +170,9 @@ export class BastionSheet extends HandlebarsApplicationMixin(ApplicationV2) {
 
     // Trade routes need a Trading Post: players see the tab once there is one (or a route); the GM always does.
     const routesOn = isGM || (stats.trade?.capacity ?? 0) > 0 || routesOf(record).length > 0;
-    const tabKeys = TABS.filter(k => k !== "routes" || routesOn);
+    // The Quest Board needs an Adventurers' Guild: players see the tab once there is one (or a quest); the GM always does.
+    const questsOn = isGM || boardLevel(stats) > 0 || questsOf(record).length > 0;
+    const tabKeys = TABS.filter(k => (k !== "routes" || routesOn) && (k !== "quests" || questsOn));
     if (!tabKeys.includes(this.tab)) this.tab = "overview";
     const c = {
       embedded: !!this.embedded,
@@ -243,6 +252,7 @@ export class BastionSheet extends HandlebarsApplicationMixin(ApplicationV2) {
       c.collapsed = Object.fromEntries([...collapsedSections()].map(k => [k, true]));
     }
     if (this.tab === "routes") c.routes = tradeRoutesPage({ record, stats, R, mine, settlements: tradeSettlements(record) });
+    if (this.tab === "quests") c.quests = questsPage({ record, stats, R, C, mine });
 
     /* Projects */
     const crew = crewStatus(record, stats);
@@ -896,6 +906,86 @@ export class BastionSheet extends HandlebarsApplicationMixin(ApplicationV2) {
     }).catch(() => null);
     if (!result?.key) return;
     await BastionSheet.#run("requestTradeRoute", { entryId: this.entryId, key: result.key, goods: result.goods || undefined });
+  }
+
+  /** The GM rolls the Adventurers' Guild's board: offers nobody took are replaced. */
+  static async #onRollQuests() {
+    if (!game.user.isGM) return;
+    const record = getRecord(getEntry(this.entryId));
+    if (questsOf(record, ["offered"]).length) {
+      const ok = await DialogV2.confirm({ window: { title: t("Quests.Roll") }, content: `<p>${t("Quests.RollConfirm")}</p>` });
+      if (!ok) return;
+    }
+    const res = await BastionSheet.#run("rollQuests", { entryId: this.entryId });
+    if (res?.ok) ui.notifications.info(res.count ? t("Quests.Rolled", { n: res.count }) : t("Quests.CardNone"));
+  }
+
+  /** Owners take a quest, turn one down or give one up. */
+  static async #onQuestOp(event, target) {
+    const questId = target.closest("[data-quest]")?.dataset.quest;
+    const op = target.dataset.op;
+    if (!questId || !op) return;
+    const quest = getRecord(getEntry(this.entryId))?.quests?.[questId];
+    if (op === "abandon" && quest) {
+      const ok = await DialogV2.confirm({ window: { title: t("Quests.Abandon") },
+        content: `<p>${t("Quests.AbandonConfirm", { title: escapeHTML(quest.title) })}</p>` });
+      if (!ok) return;
+    }
+    const res = await BastionSheet.#run("questOp", { entryId: this.entryId, questId, op });
+    if (res?.ok && op === "accept") ui.notifications.info(t(res.questId ? "Quests.TakenLog" : "Quests.Taken", { title: quest?.title ?? "" }));
+  }
+
+  /**
+   * The GM ends a quest. Completed: how much gold and where it goes (the owners in equal shares, or the treasury),
+   * and who gets the item if the quest turns one up (a character, or the vault). Failed or removed: a confirmation.
+   */
+  static async #onQuestEnd(event, target) {
+    if (!game.user.isGM) return;
+    const questId = target.closest("[data-quest]")?.dataset.quest;
+    const outcome = target.dataset.op;
+    const record = getRecord(getEntry(this.entryId));
+    const quest = record?.quests?.[questId];
+    if (!quest) return;
+    if (outcome !== "completed") {
+      const ok = await DialogV2.confirm({ window: { title: t(outcome === "failed" ? "Quests.Fail" : "Quests.Remove") },
+        content: `<p>${t(outcome === "failed" ? "Quests.FailConfirm" : "Quests.RemoveConfirm", { title: escapeHTML(quest.title) })}</p>` });
+      if (ok) await BastionSheet.#run("endQuest", { entryId: this.entryId, questId, outcome });
+      return;
+    }
+    const actors = ownerActors(record);
+    const itemRow = quest.reward?.itemChance ? `<label>${t("Quests.ItemToLabel", { pct: quest.reward.itemChance })}<select name="itemTo">
+        <option value="vault">${t("Quests.Vault")}</option>${actors.map(a => `<option value="${a.id}">${escapeHTML(a.name)}</option>`).join("")}</select></label>` : "";
+    const content = `<div class="dxpb-plan"><p><strong>${escapeHTML(quest.title)}</strong><br><span class="dxpb-muted">${escapeHTML(rewardText(quest))}</span></p>
+      <label>${t("Quests.GoldLabel")}<input type="number" name="gold" min="0" step="1" value="${Number(quest.reward?.gold) || 0}"></label>
+      <label>${t("Quests.GoldToLabel")}<select name="goldTo"><option value="owners">${t("Quests.GoldToOwners", { n: actors.length })}</option>
+        <option value="treasury">${t("Quests.GoldToTreasury")}</option></select></label>${itemRow}
+      <p class="dxpb-muted">${t("Quests.CompleteHint")}</p></div>`;
+    const result = await DialogV2.prompt({
+      window: { title: t("Quests.Complete") }, content,
+      ok: { label: t("Quests.Complete"), icon: "fa-solid fa-trophy", callback: (ev, button) => new foundry.applications.ux.FormDataExtended(button.form).object }
+    }).catch(() => null);
+    if (!result) return;
+    const res = await BastionSheet.#run("endQuest", { entryId: this.entryId, questId, outcome: "completed",
+      gold: result.gold, goldTo: result.goldTo, itemTo: result.itemTo ?? "vault" });
+    if (res?.ok) ui.notifications.info(t("Quests.Done", { title: quest.title }));
+  }
+
+  /** The GM shows a quest's pin on its map, or pins it: found on a map at once, else by hand (the pin dialog). */
+  static async #onQuestPin(event, target) {
+    if (!game.user.isGM) return;
+    const questId = target.closest("[data-quest]")?.dataset.quest;
+    const record = getRecord(getEntry(this.entryId));
+    const quest = record?.quests?.[questId];
+    if (!quest) return;
+    if (quest.pin && await showQuestPin(quest)) return;
+    const { findQuestPoint } = await import("../quests.js");
+    const point = findQuestPoint(record, quest);
+    if (point) {
+      const res = await BastionSheet.#run("pinQuest", { entryId: this.entryId, questId, ...point });
+      if (res?.ok) await showQuestPin({ ...quest, pin: res.pin });
+      return;
+    }
+    QuestPinApp.open(this.entryId, questId);
   }
 
   /** Gives one of the system's facilities an order (the system's own dialog). */

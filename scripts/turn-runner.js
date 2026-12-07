@@ -1,4 +1,6 @@
 import { tradeSettlements, closeRouteQuest } from "./trade.js";
+import { removeQuestPin, rollQuestsFor } from "./quests.js";
+import { boardLevel } from "./core/quests.js";
 import { MODULE_ID, rules, catalog, randomId, now, setting, t, gp, escapeHTML, formatGameTime, SECONDS_PER_DAY, clockMode, isResponsibleGM } from "./util.js";
 import { getRecord, patchRecord, writeRecordKeys, ownerActors, allBastions } from "./store.js";
 import { statsFor } from "./context.js";
@@ -15,7 +17,7 @@ import { withBastionLock, withActorLock } from "./lock.js";
 export const running = new Set();
 
 const KEYS = ["dispatches", "projects", "features", "treasury", "unpaidUpkeep", "dividends", "food", "hungry", "merchant",
-  "standingOrders", "maintainOrder", "maintainChosen", "neglect", "turn", "history", "grounds", "layout", "rests", "people", "garrison", "tradeRoutes", "tradeSizes", "refundsDue"];
+  "standingOrders", "maintainOrder", "maintainChosen", "neglect", "turn", "history", "grounds", "layout", "rests", "people", "garrison", "tradeRoutes", "tradeSizes", "refundsDue", "quests"];
 
 /* One at a time per Bastion with its actions (lock.js). */
 export function runTurn(entry, opts) { return withBastionLock(entry?.id, () => runTurnNow(entry, opts)); }
@@ -69,6 +71,15 @@ async function runTurnNow(entry, { systemAdvance = true } = {}) {
     for (const r of report.tradeLapsed ?? []) {
       await closeRouteQuest(r, "failed");
       Hooks.callAll(`${MODULE_ID}.tradeRouteEnded`, entry, { ...r, ended: "lapsed" });
+    }
+
+    // Quests: offers nobody took left the board (their pins go too); with the setting on, the guild's board is rolled again.
+    for (const q of report.questsLapsed ?? []) {
+      await removeQuestPin(q.pin);
+      Hooks.callAll(`${MODULE_ID}.questEnded`, entry, { ...q, state: "ended", outcome: "lapsed" });
+    }
+    if (setting("questsEachTurn") && boardLevel(stats) > 0 && !next.siege) {
+      try { await rollQuestsFor(entry); } catch (err) { console.error(`${MODULE_ID} | quests`, err); }
     }
 
     // The system's own facility advance (orders progress, crafted items, trade gold), with its own summary cards.
