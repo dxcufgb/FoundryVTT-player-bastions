@@ -14,6 +14,15 @@
  */
 import { TRADE_GOODS } from "../data/tables.js";
 
+/**
+ * A settlement's name for matching: no accents, no case, no leading "the", no apostrophes, only letters and digits
+ * ("Baldur’s Gate", "the Baldurs Gate" and "baldur's gate" are one place). Shared with the place list (gazetteer.js).
+ */
+export function normName(s) {
+  return String(s ?? "").normalize("NFKD").replace(/[\u0300-\u036f]/g, "").toLowerCase()
+    .replace(/^the\s+/, "").replace(/['’`]/g, "").replace(/[^a-z0-9]+/g, " ").trim();
+}
+
 /** How much a settlement of each size trades. */
 export const TRADE_SIZES = { hamlet: 0.5, village: 1, town: 1.6, city: 2.5, metropolis: 4 };
 /** A settlement found only as a map note gets a size by these odds. */
@@ -94,7 +103,7 @@ export function quoteRoute({ size = "village", distance = 0, goods = "cloth" }, 
 export function settlementList(record, notes = [], places = []) {
   const out = [];
   const seen = new Set();
-  const norm = s => String(s ?? "").trim().toLowerCase();
+  const norm = normName;
   const home = record?.location?.settlement;
   if (home?.name) {
     out.push({ key: "home", name: home.name, distance: Math.round(Number(home.distance) || 0), size: home.size, source: "home" });
@@ -111,10 +120,18 @@ export function settlementList(record, notes = [], places = []) {
   for (const n of notes) {
     if (!n?.name || seen.has(norm(n.name))) continue;
     seen.add(norm(n.name));
+    // A note that stands for a place of the place list keeps that place's key (faerun:<id>), so routes and sizes
+    // stay with the place whether it is reached through its note or the list.
+    if (n.placeId) {
+      const size = TRADE_SIZES[record?.tradeSizes?.[`faerun:${n.placeId}`]] ? record.tradeSizes[`faerun:${n.placeId}`] : TRADE_SIZES[n.size] ? n.size : undefined;
+      out.push({ key: `faerun:${n.placeId}`, id: n.placeId, noteId: n.id, name: n.name, distance: Math.round(Number(n.distance) || 0),
+        ...(size ? { size } : {}), source: "map" });
+      continue;
+    }
     // A map note has no size of its own: the one its first route rolled is kept (record.tradeSizes), else a place
     // list's size for that name.
     const size = TRADE_SIZES[record?.tradeSizes?.[n.id]] ? record.tradeSizes[n.id] : TRADE_SIZES[n.size] ? n.size : undefined;
-    out.push({ key: n.id, name: n.name, distance: Math.round(Number(n.distance) || 0), ...(size ? { size } : {}), source: "map" });
+    out.push({ key: n.id, noteId: n.id, name: n.name, distance: Math.round(Number(n.distance) || 0), ...(size ? { size } : {}), source: "map" });
   }
   for (const p of places ?? []) {
     if (!p?.name || !p.id || seen.has(norm(p.name))) continue;

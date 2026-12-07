@@ -3,7 +3,7 @@
   <p><strong>{{title}}</strong>{{#if placeText}}<br><span class="dxpb-muted">{{placeText}}</span>{{/if}}</p>
   <p class="dxpb-muted">{{hint}}</p>
   <label>{{localize "DXPB.Places.Scene"}}
-    <select data-scene form="dxpb-none">{{#each scenes}}<option value="{{id}}" {{#if selected}}selected{{/if}}>{{name}}</option>{{/each}}</select>
+    <select data-scene form="dxpb-none" {{#if locked}}disabled{{/if}}>{{#each scenes}}<option value="{{id}}" {{#if selected}}selected{{/if}}>{{name}}</option>{{/each}}</select>
   </label>
   <button type="button" data-action="goScene"><i class="fa-solid fa-map" inert></i> {{localize "DXPB.Places.GoScene"}}</button>
   {{#if went}}

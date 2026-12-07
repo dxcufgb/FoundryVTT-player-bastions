@@ -398,7 +398,8 @@ function onReady() {
   queueEffectsSync();
   // Places of the place list whose names are already on a map mark themselves; notes are matched again when they change.
   autoMarkPlaces().catch(err => console.warn(`${MODULE_ID} | place marks`, err));
-  for (const hook of ["createNote", "updateNote", "deleteNote", "createScene", "deleteScene"]) Hooks.on(hook, () => queueAutoMark());
+  // A note without text takes its name from its journal entry: renaming the entry can mark (or unmark) a place too.
+  for (const hook of ["createNote", "updateNote", "deleteNote", "createScene", "deleteScene", "updateJournalEntry"]) Hooks.on(hook, () => queueAutoMark());
 }
 
 /**

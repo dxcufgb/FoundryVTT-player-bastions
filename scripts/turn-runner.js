@@ -1,6 +1,5 @@
 import { tradeSettlements, closeRouteQuest } from "./trade.js";
 import { removeQuestPin, rollQuestsFor } from "./quests.js";
-import { boardLevel } from "./core/quests.js";
 import { MODULE_ID, rules, catalog, randomId, now, setting, t, gp, escapeHTML, formatGameTime, SECONDS_PER_DAY, clockMode, isResponsibleGM } from "./util.js";
 import { getRecord, patchRecord, writeRecordKeys, ownerActors, allBastions } from "./store.js";
 import { statsFor } from "./context.js";
@@ -78,7 +77,8 @@ async function runTurnNow(entry, { systemAdvance = true } = {}) {
       await removeQuestPin(q.pin);
       Hooks.callAll(`${MODULE_ID}.questEnded`, entry, { ...q, state: "ended", outcome: "lapsed" });
     }
-    if (setting("questsEachTurn") && boardLevel(stats) > 0 && !next.siege) {
+    // rollQuestsFor reads the saved record, so a Guild finished this turn already rolls (and none: nothing happens).
+    if (setting("questsEachTurn") && !next.siege) {
       try { await rollQuestsFor(entry); } catch (err) { console.error(`${MODULE_ID} | quests`, err); }
     }
 

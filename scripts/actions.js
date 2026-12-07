@@ -157,6 +157,8 @@ export const ACTIONS = {
       if (other) { others.set(other.id, other); continue; }
       if (actor.type === "character" && actor.system?.bastion?.name === record.name) await actor.update({ "system.bastion.name": "" });
     }
+    // The quests' GM-only pins (their notes and hidden journal entries) go with the Bastion.
+    for (const quest of Object.values(record.quests ?? {})) await removeQuestPin(quest?.pin);
     await entry.delete();
     const { syncBastionNames } = await import("./apps/bastion-tab.js");
     for (const other of others.values()) await syncBastionNames(other);
@@ -433,6 +435,8 @@ export const ACTIONS = {
       .find(s => s.key === key);
     if (!settlement) return { ok: false, reason: t("Trade.NoSettlement") };
     if (settlement.distance === null || settlement.distance === undefined) {
+      // No distance and none given (a blank field is none; 0 is a distance).
+      if (distance === null || distance === undefined || String(distance).trim() === "") return { ok: false, reason: t("Places.NeedMiles") };
       const miles = Number(distance);
       if (!Number.isFinite(miles) || miles < 0) return { ok: false, reason: t("Places.NeedMiles") };
       settlement = { ...settlement, distance: Math.min(5000, Math.round(miles)) };
@@ -483,6 +487,13 @@ export const ACTIONS = {
         try { next.pin = await placeQuestPin(entry, record, next, point); } catch (err) { console.warn(`${MODULE_ID} | quest pin`, err); needsPin = true; }
       } else needsPin = true;
     }
+    // The Quest Log and the pin took a while: the offer may have left the board meanwhile (a turn lapsed it, the GM
+    // removed it). Then nothing is written back, and what was just made for it goes again.
+    if (getRecord(entry)?.quests?.[questId]?.state !== "offered") {
+      if (next.pin && next.pin !== quest.pin) await removeQuestPin(next.pin);
+      if (next.questId) await closeQuestLogQuest(next, "failed");
+      return { ok: false, reason: t("Quests.Gone") };
+    }
     await patchRecord(entry, { [`quests.${questId}`]: next });
     Hooks.callAll(`${MODULE_ID}.questAccepted`, entry, next);
     // The place isn't on any map this module knows: the GM (this client) places the pin by hand.
@@ -498,6 +509,7 @@ export const ACTIONS = {
    */
   async endQuest({ entryId, questId, outcome = "completed", goldTo = "treasury", itemTo = "vault", gold }, user) {
     gmOnly(user);
+    if (!["completed", "failed", "removed"].includes(outcome)) return { ok: false, reason: "Unknown quest outcome" };
     const { entry, record } = load(entryId);
     const quest = record.quests?.[questId];
     if (!quest) return { ok: false, reason: t("Quests.Gone") };
@@ -511,9 +523,19 @@ export const ACTIONS = {
       const amount = gold === undefined || gold === null || gold === "" ? (quest.reward?.gold ?? 0) : Math.max(0, Math.floor(Number(gold) || 0));
       const actors = ownerActors(record);
       if (goldTo === "owners" && actors.length) {
+        // Each share paid is written down before the next: when a payment fails, a retry pays only those still owed
+        // (the quest stays taken until every share is paid).
         const shares = splitGold(amount, actors.length);
-        for (let i = 0; i < actors.length; i++) await giveGold(actors[i], shares[i]);
-        lines.push(escapeHTML(t("Quests.GoldOwners", { gold: gp(amount), each: gp(shares[0]), names: actors.map(a => a.name).join(", ") })));
+        const paid = { ...(quest.paid ?? {}) };
+        for (let i = 0; i < actors.length; i++) {
+          const actor = actors[i];
+          if (paid[actor.id] !== undefined) continue;
+          await giveGold(actor, shares[i]);
+          paid[actor.id] = shares[i];
+          await patchRecord(entry, { [`quests.${questId}.paid.${actor.id}`]: shares[i] });
+        }
+        lines.push(escapeHTML(t("Quests.GoldOwners", { gold: gp(amount),
+          shares: actors.map(a => t("Quests.GoldShare", { name: a.name, gold: gp(paid[a.id] ?? 0) })).join(", ") })));
       } else if (amount > 0) {
         changes.treasury = (record.treasury ?? 0) + amount;
         lines.push(escapeHTML(t("Quests.GoldTreasury", { gold: gp(amount) })));

@@ -6,7 +6,7 @@
 import { MODULE_ID, t, rules, gp, escapeHTML } from "./util.js";
 import { settlementsNear } from "./marker.js";
 import { settlementList } from "./core/trade.js";
-import { placeSettlements, sizeOfNote } from "./gazetteer.js";
+import { placeSettlements, placeOfNote, placesOn } from "./gazetteer.js";
 
 const QUEST_LOG = "dxcufgbs-quest-log";
 
@@ -22,7 +22,9 @@ export function tradeSettlements(record) {
     const max = rules().tradeMaxMiles ?? 150;
     for (const s of settlementsNear(scene, note)) {
       if (s.distance > max) break;
-      notes.push({ id: s.id, name: s.name, distance: s.distance, size: sizeOfNote(s.name) ?? undefined });
+      // A note that stands for a place of the place list is that place (its key and size).
+      const place = placesOn() ? placeOfNote(scene.notes.get(s.id)) : null;
+      notes.push({ id: s.id, name: s.name, distance: s.distance, ...(place ? { placeId: place.id, size: place.size } : {}) });
     }
   }
   // Then every place of the place list (Faerûn's): its distance is known when it is marked on the Bastion's map.

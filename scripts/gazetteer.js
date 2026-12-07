@@ -13,14 +13,11 @@ import { MODULE_ID, t, setting, isResponsibleGM, escapeHTML } from "./util.js";
 import { FAERUN_PLACES } from "./data/faerun.js";
 import { sceneDistance } from "./marker.js";
 import { SETTLEMENT_SIZES } from "./data/location.js";
+import { normName } from "./core/trade.js";
+
+export { normName };
 
 export const PLACES = new Map(FAERUN_PLACES.map(p => [p.id, p]));
-
-/** A name for matching: no accents, no case, no leading "the", no apostrophes, only letters and digits. */
-export function normName(s) {
-  return String(s ?? "").normalize("NFKD").replace(/[̀-ͯ]/g, "").toLowerCase()
-    .replace(/^the\s+/, "").replace(/['’`]/g, "").replace(/[^a-z0-9]+/g, " ").trim();
-}
 
 const BY_NAME = new Map(FAERUN_PLACES.map(p => [normName(p.name), p]));
 
@@ -52,21 +49,29 @@ function noteIndex() {
     if (!list.some(h => h.note === note)) list.push({ scene, note });
     out.set(id, list);
   };
+  // A remembered mark counts only while its note still stands for that place (its flag, else its name).
   for (const [id, m] of Object.entries(storedMarks())) {
     const scene = game.scenes?.get(m?.sceneId);
     const note = scene?.notes.get(m?.noteId);
-    if (note && PLACES.has(id)) add(id, scene, note);
+    if (note && PLACES.has(id) && placeOfNote(note)?.id === id) add(id, scene, note);
   }
   for (const scene of game.scenes ?? []) {
     for (const note of scene.notes) {
       if (note.getFlag(MODULE_ID, "bastion") || note.getFlag(MODULE_ID, "questPin")) continue;
-      const flagged = note.getFlag(MODULE_ID, "place");
-      const p = flagged && PLACES.has(flagged) ? PLACES.get(flagged) : placeByName(note.text || note.entry?.name);
+      const p = placeOfNote(note);
       if (p) add(p.id, scene, note);
     }
   }
   cache = out;
   return out;
+}
+
+/** The place a note stands for: its `place` flag, else its text (or its journal entry's name). Null for none. */
+export function placeOfNote(note) {
+  if (!note || note.getFlag(MODULE_ID, "bastion") || note.getFlag(MODULE_ID, "questPin")) return null;
+  const flagged = note.getFlag(MODULE_ID, "place");
+  if (flagged && PLACES.has(flagged)) return PLACES.get(flagged);
+  return placeByName(note.text || note.entry?.name);
 }
 
 /** Where a place is marked: [{ scene, note }] (empty when it isn't), optionally only on one scene. */
@@ -90,11 +95,6 @@ export function placeSettlements(record) {
     const d = here ? sceneDistance(scene, record.marker, here.note) : null;
     return { ...p, marked: all.length > 0, distance: d === null || d === undefined ? null : Math.round(d) };
   });
-}
-
-/** A map note's size when its name is a place's: for notes near the Bastion that have none of their own. */
-export function sizeOfNote(name) {
-  return placesOn() ? placeByName(name)?.size ?? null : null;
 }
 
 /** The miles from a Bastion (its marker) to a place marked on the same scene, or null. */
@@ -149,8 +149,9 @@ export async function markPlace(id, { sceneUuid, x, y }) {
 
 /**
  * Makes sure a place is marked (GM): on `sceneUuid` when one is given (the Bastion's map, so its distance can be
- * measured), else on any scene. When it isn't, the GM is asked to mark it by hand. Resolves to true once it is marked,
- * false when the GM closes the dialog instead.
+ * measured), else on any scene. When it isn't, the GM is asked to mark it by hand. Resolves to true once it is marked
+ * there (with `sceneUuid`: on that scene), false otherwise: the GM closed the dialog, or marked it on another scene
+ * (that mark is kept, but the distance from the Bastion still isn't known).
  */
 export async function ensurePlaceMarked(id, { sceneUuid = null } = {}) {
   const place = PLACES.get(id);
@@ -163,12 +164,14 @@ export async function ensurePlaceMarked(id, { sceneUuid = null } = {}) {
     key: `place.${id}`, title: place.name, name: place.name,
     subtitle: [SETTLEMENT_SIZES[place.size]?.label ?? place.size, place.region].filter(Boolean).join(" · "),
     hint: scene ? t("Places.MarkHintScene", { scene: scene.navName || scene.name }) : t("Places.MarkHint"),
-    sceneId: scene?.id ?? undefined,
+    // On the Bastion's map only: that is where its distance is measured.
+    sceneId: scene?.id ?? undefined, lockScene: !!scene,
     onPick: async point => {
       try { await markPlace(id, point); return { ok: true }; } catch (err) { return { ok: false, reason: err.message }; }
     }
   });
-  return !!picked;
+  if (!picked) return false;
+  return scene ? placeMarks(id, scene.id).length > 0 : true;
 }
 
 /** The place list as <optgroup>s of <option>s (value "faerun:<id>"), for the GM's dialogs. `label(place)` names each. */

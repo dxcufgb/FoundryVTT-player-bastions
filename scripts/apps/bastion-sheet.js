@@ -28,6 +28,9 @@ import { rewardText, showQuestPin } from "../quests.js";
 import { QuestPinApp } from "./quest-pin.js";
 import { openCodex } from "./codex-page.js";
 import { activeEffects, isInside } from "../core/effects.js";
+
+/** A translation as HTML text (escaped after formatting): for the dialogs built from strings. */
+const tx = (key, data) => escapeHTML(t(key, data));
 import { BastionEffectsApp, describeChange } from "./effects-app.js";
 
 const { ApplicationV2, HandlebarsApplicationMixin, DialogV2 } = foundry.applications.api;
@@ -867,12 +870,12 @@ export class BastionSheet extends HandlebarsApplicationMixin(ApplicationV2) {
     const { SETTLEMENT_SIZES } = await import("../data/location.js");
     const listed = PLACES.size && setting("places") !== "off";
     const content = `<div class="dxpb-plan">
-      ${listed ? `<label>${t("Places.FromList")}<select name="place"><option value="">${t("Places.NotFromList")}</option>${placeOptions()}</select></label>` : ""}
-      <label>${t("Trade.SettlementNameLabel")}<input type="text" name="name" value="${escapeHTML(cur.name)}" required autofocus></label>
-      <label>${t("Trade.DistanceLabel")}<input type="number" name="distance" min="0" step="1" value="${Number(cur.distance) || 0}"></label>
-      <label>${t("Trade.SizeLabel")}<select name="size">${Object.entries(SETTLEMENT_SIZES)
+      ${listed ? `<label>${tx("Places.FromList")}<select name="place"><option value="">${tx("Places.NotFromList")}</option>${placeOptions()}</select></label>` : ""}
+      <label>${tx("Trade.SettlementNameLabel")}<input type="text" name="name" value="${escapeHTML(cur.name)}" required autofocus></label>
+      <label>${tx("Trade.DistanceLabel")}<input type="number" name="distance" min="0" step="1" value="${Number(cur.distance) || 0}"></label>
+      <label>${tx("Trade.SizeLabel")}<select name="size">${Object.entries(SETTLEMENT_SIZES)
         .map(([k, v]) => `<option value="${k}" ${k === cur.size ? "selected" : ""}>${v.label}</option>`).join("")}</select></label>
-      <p class="dxpb-muted">${t("Trade.SettlementHint")}${listed ? ` ${t("Places.ListHint")}` : ""}</p></div>`;
+      <p class="dxpb-muted">${tx("Trade.SettlementHint")}${listed ? ` ${tx("Places.ListHint")}` : ""}</p></div>`;
     const result = await DialogV2.prompt({
       window: { title: t(id ? "Trade.EditSettlement" : "Trade.AddSettlement") }, content,
       // Picking a place fills its name and size (and its distance, when it is already marked on the Bastion's map).
@@ -908,7 +911,7 @@ export class BastionSheet extends HandlebarsApplicationMixin(ApplicationV2) {
     const place = getRecord(getEntry(this.entryId))?.settlements?.[id];
     if (!place) return;
     const ok = await DialogV2.confirm({ window: { title: t("Trade.RemoveSettlement") },
-      content: `<p>${t("Trade.RemoveConfirm", { name: escapeHTML(place.name) })}</p>` });
+      content: `<p>${tx("Trade.RemoveConfirm", { name: place.name })}</p>` });
     if (ok) await BastionSheet.#run("removeSettlement", { entryId: this.entryId, id });
   }
 
@@ -926,16 +929,16 @@ export class BastionSheet extends HandlebarsApplicationMixin(ApplicationV2) {
     if (!list.length) return ui.notifications.warn(t("Trade.NoSettlement"));
     const known = s => s.distance !== null && s.distance !== undefined;
     const option = s => `<option value="${escapeHTML(s.key)}">${escapeHTML(s.name)} (${known(s) ? `${s.distance} mi`
-      : t(s.marked ? "Places.NotOnThisMap" : "Places.NotOnMap")})</option>`;
+      : tx(s.marked ? "Places.NotOnThisMap" : "Places.NotOnMap")})</option>`;
     const near = list.filter(known);
     const away = list.filter(s => !known(s));
     const content = `<div class="dxpb-plan">
-      <label>${t("Trade.Settlement")}<select name="key">${near.map(option).join("")}${away.length
+      <label>${tx("Trade.Settlement")}<select name="key">${near.map(option).join("")}${away.length
         ? `<optgroup label="${escapeHTML(t("Places.Unmarked"))}">${away.map(option).join("")}</optgroup>` : ""}</select></label>
-      <label>${t("Places.MilesIfAway")}<input type="number" name="distance" min="0" step="1" value="30"></label>
-      <label>${t("Trade.GoodsLabel")}<select name="goods"><option value="">${t("Trade.GoodsRandom")}</option>${Object.keys(TRADE_GOODS)
-        .map(k => `<option value="${k}">${t(`Trade.Goods.${k}`)}</option>`).join("")}</select></label>
-      <p class="dxpb-muted">${t("Trade.NewRequestHint")} ${t("Places.RequestHint")}</p></div>`;
+      <label>${tx("Places.MilesIfAway")}<input type="number" name="distance" min="0" step="1" value="30"></label>
+      <label>${tx("Trade.GoodsLabel")}<select name="goods"><option value="">${tx("Trade.GoodsRandom")}</option>${Object.keys(TRADE_GOODS)
+        .map(k => `<option value="${k}">${tx(`Trade.Goods.${k}`)}</option>`).join("")}</select></label>
+      <p class="dxpb-muted">${tx("Trade.NewRequestHint")} ${tx("Places.RequestHint")}</p></div>`;
     const result = await DialogV2.prompt({
       window: { title: t("Trade.NewRequest") }, content,
       ok: { label: t("Trade.NewRequest"), callback: (ev, button) => new foundry.applications.ux.FormDataExtended(button.form).object }
@@ -949,7 +952,7 @@ export class BastionSheet extends HandlebarsApplicationMixin(ApplicationV2) {
         record = getRecord(getEntry(this.entryId));
         distance = placeDistance(record, chosen.id) ?? undefined;
       }
-      if (distance === undefined) distance = Math.max(0, Math.round(Number(result.distance) || 0));
+      if (distance === undefined) distance = result.distance;
     }
     await BastionSheet.#run("requestTradeRoute", { entryId: this.entryId, key: result.key, goods: result.goods || undefined, distance });
   }
@@ -959,7 +962,7 @@ export class BastionSheet extends HandlebarsApplicationMixin(ApplicationV2) {
     if (!game.user.isGM) return;
     const record = getRecord(getEntry(this.entryId));
     if (questsOf(record, ["offered"]).length) {
-      const ok = await DialogV2.confirm({ window: { title: t("Quests.Roll") }, content: `<p>${t("Quests.RollConfirm")}</p>` });
+      const ok = await DialogV2.confirm({ window: { title: t("Quests.Roll") }, content: `<p>${tx("Quests.RollConfirm")}</p>` });
       if (!ok) return;
     }
     const res = await BastionSheet.#run("rollQuests", { entryId: this.entryId });
@@ -974,7 +977,7 @@ export class BastionSheet extends HandlebarsApplicationMixin(ApplicationV2) {
     const quest = getRecord(getEntry(this.entryId))?.quests?.[questId];
     if (op === "abandon" && quest) {
       const ok = await DialogV2.confirm({ window: { title: t("Quests.Abandon") },
-        content: `<p>${t("Quests.AbandonConfirm", { title: escapeHTML(quest.title) })}</p>` });
+        content: `<p>${tx("Quests.AbandonConfirm", { title: quest.title })}</p>` });
       if (!ok) return;
     }
     const res = await BastionSheet.#run("questOp", { entryId: this.entryId, questId, op });
@@ -994,18 +997,18 @@ export class BastionSheet extends HandlebarsApplicationMixin(ApplicationV2) {
     if (!quest) return;
     if (outcome !== "completed") {
       const ok = await DialogV2.confirm({ window: { title: t(outcome === "failed" ? "Quests.Fail" : "Quests.Remove") },
-        content: `<p>${t(outcome === "failed" ? "Quests.FailConfirm" : "Quests.RemoveConfirm", { title: escapeHTML(quest.title) })}</p>` });
+        content: `<p>${tx(outcome === "failed" ? "Quests.FailConfirm" : "Quests.RemoveConfirm", { title: quest.title })}</p>` });
       if (ok) await BastionSheet.#run("endQuest", { entryId: this.entryId, questId, outcome });
       return;
     }
     const actors = ownerActors(record);
-    const itemRow = quest.reward?.itemChance ? `<label>${t("Quests.ItemToLabel", { pct: quest.reward.itemChance })}<select name="itemTo">
-        <option value="vault">${t("Quests.Vault")}</option>${actors.map(a => `<option value="${a.id}">${escapeHTML(a.name)}</option>`).join("")}</select></label>` : "";
+    const itemRow = quest.reward?.itemChance ? `<label>${tx("Quests.ItemToLabel", { pct: quest.reward.itemChance })}<select name="itemTo">
+        <option value="vault">${tx("Quests.Vault")}</option>${actors.map(a => `<option value="${a.id}">${escapeHTML(a.name)}</option>`).join("")}</select></label>` : "";
     const content = `<div class="dxpb-plan"><p><strong>${escapeHTML(quest.title)}</strong><br><span class="dxpb-muted">${escapeHTML(rewardText(quest))}</span></p>
-      <label>${t("Quests.GoldLabel")}<input type="number" name="gold" min="0" step="1" value="${Number(quest.reward?.gold) || 0}"></label>
-      <label>${t("Quests.GoldToLabel")}<select name="goldTo"><option value="owners">${t("Quests.GoldToOwners", { n: actors.length })}</option>
-        <option value="treasury">${t("Quests.GoldToTreasury")}</option></select></label>${itemRow}
-      <p class="dxpb-muted">${t("Quests.CompleteHint")}</p></div>`;
+      <label>${tx("Quests.GoldLabel")}<input type="number" name="gold" min="0" step="1" value="${Number(quest.reward?.gold) || 0}"></label>
+      <label>${tx("Quests.GoldToLabel")}<select name="goldTo"><option value="owners">${tx("Quests.GoldToOwners", { n: actors.length })}</option>
+        <option value="treasury">${tx("Quests.GoldToTreasury")}</option></select></label>${itemRow}
+      <p class="dxpb-muted">${tx("Quests.CompleteHint")}</p></div>`;
     const result = await DialogV2.prompt({
       window: { title: t("Quests.Complete") }, content,
       ok: { label: t("Quests.Complete"), icon: "fa-solid fa-trophy", callback: (ev, button) => new foundry.applications.ux.FormDataExtended(button.form).object }

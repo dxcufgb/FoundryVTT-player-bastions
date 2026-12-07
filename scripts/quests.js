@@ -13,6 +13,7 @@ import { statsFor } from "./context.js";
 import { tradeSettlements, questLog } from "./trade.js";
 import { rollBoard, wildPoint, countOdds } from "./core/quests.js";
 import { QUEST_TYPES } from "./data/tables.js";
+import { placeMarks, normName } from "./gazetteer.js";
 
 export const QUEST_PIN_ICON = `modules/${MODULE_ID}/assets/icons/quest-pin.svg`;
 
@@ -44,8 +45,9 @@ function recipients(record) {
 
 /**
  * Where a quest's place is on a map: { sceneUuid, x, y } or null. A wild place: from the Bastion's marker, its miles
- * toward its direction on the marker's scene (null when that falls off the scene). A settlement: its map note, else a
- * note of the same name on the marker's scene, then on any scene. The pin goes just beside a settlement's own note.
+ * toward its direction on the marker's scene, in that scene's units (null when that falls off the scene or the units
+ * aren't known). A settlement: its map note; a place of the place list: the note that marks it (the Bastion's scene
+ * first); else a note of the same name on the marker's scene, then on any scene. The pin goes just beside that note.
  */
 export function findQuestPoint(record, quest) {
   const scene = record?.marker?.sceneUuid ? fromUuidSync(record.marker.sceneUuid) : null;
@@ -53,16 +55,22 @@ export function findQuestPoint(record, quest) {
   if (p.kind === "wild") {
     if (!scene || !record.marker) return null;
     const d = scene.dimensions ?? {};
-    const pt = wildPoint(record.marker, p, { gridSize: scene.grid?.size, gridDistance: scene.grid?.distance,
+    const pt = wildPoint(record.marker, p, { gridSize: scene.grid?.size, gridDistance: scene.grid?.distance, units: scene.grid?.units ?? "",
       width: d.sceneWidth ?? scene.width, height: d.sceneHeight ?? scene.height, offsetX: d.sceneX ?? 0, offsetY: d.sceneY ?? 0 });
     return pt ? { sceneUuid: scene.uuid, ...pt } : null;
   }
   const beside = (sc, n) => ({ sceneUuid: sc.uuid, x: Math.round(n.x + (sc.grid?.size ?? 100) * 0.6), y: Math.round(n.y + (sc.grid?.size ?? 100) * 0.6) });
   if (scene && p.source === "map") {
-    const n = scene.notes.get(p.key);
+    const n = scene.notes.get(p.noteId ?? p.key);
     if (n) return beside(scene, n);
   }
-  const norm = s => String(s ?? "").trim().toLowerCase();
+  // A place of the place list: the note that marks it, where its distance was measured (the Bastion's scene) first.
+  if (String(p.key ?? "").startsWith("faerun:")) {
+    const id = p.key.slice("faerun:".length);
+    const hit = (scene ? placeMarks(id, scene.id)[0] : null) ?? placeMarks(id)[0];
+    if (hit) return beside(hit.scene, hit.note);
+  }
+  const norm = normName;
   const want = norm(p.name);
   if (!want) return null;
   const scenes = [scene, ...(game.scenes?.contents ?? []).filter(s => s !== scene)].filter(Boolean);
@@ -182,20 +190,26 @@ export async function rollQuestsFor(entry, { announce = true } = {}) {
     settlements: tradeSettlements(record), turn: record.turn?.number ?? 0, newId: randomId });
   if (!res.level) return { ok: false, reason: t("Quests.NeedGuild") };
   const changes = {};
-  for (const q of res.removed) {
-    await removeQuestPin(q.pin);
-    changes[`quests.${q.id}`] = undefined;
-  }
+  for (const q of res.removed) changes[`quests.${q.id}`] = undefined;
+  // The new offers' pins are placed first; the old offers' pins go only once the board is saved. When saving fails,
+  // only the new pins are taken away again, and the board stays as it was.
   let pinned = 0;
+  const staged = [];
   for (const q of res.quests) {
     const point = findQuestPoint(record, q);
     if (point) {
-      try { q.pin = await placeQuestPin(entry, record, q, point); pinned++; } catch (err) { console.warn(`${MODULE_ID} | quest pin`, err); }
+      try { q.pin = await placeQuestPin(entry, record, q, point); staged.push(q.pin); pinned++; } catch (err) { console.warn(`${MODULE_ID} | quest pin`, err); }
     }
     changes[`quests.${q.id}`] = q;
   }
   changes.questRoll = { turn: record.turn?.number ?? 0, count: res.count, odds: Math.round(res.odds * 1000) / 1000 };
-  await patchRecord(entry, changes);
+  try {
+    await patchRecord(entry, changes);
+  } catch (err) {
+    for (const pin of staged) await removeQuestPin(pin);
+    throw err;
+  }
+  for (const q of res.removed) await removeQuestPin(q.pin);
   if (announce) await postBoardCard(record, res);
   Hooks.callAll(`${MODULE_ID}.questsRolled`, entry, { count: res.count, removed: res.removed.length, odds: res.odds, scale: res.scale });
   return { ok: true, count: res.count, odds: res.odds, pinned, unpinned: res.quests.length - pinned };

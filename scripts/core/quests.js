@@ -55,10 +55,24 @@ function stepsById(record, catalog) {
 }
 
 const fullCache = new Map();
+const stamps = new WeakMap();
+
+/** A catalog's contents as a string, once per catalog object. */
+function catalogStamp(catalog) {
+  if (!catalog || typeof catalog !== "object") return "";
+  let s = stamps.get(catalog);
+  if (s === undefined) {
+    s = JSON.stringify([...(catalog.values?.() ?? [])]);
+    stamps.set(catalog, s);
+  }
+  return s;
+}
 
 /** Everything the site allows (fullBuild), kept per site and structure: the steps of each building there. */
 function fullSteps(record, { rules, catalog }) {
-  const key = JSON.stringify([record?.location ?? {}, record?.structure?.type ?? "keep", catalog.size ?? 0, rules?.price ?? null]);
+  // The catalog's contents (house-rule overrides change a building's tiers, max or needs) and the rules are part of
+  // the key: the same record, catalog and rules always give the same answer.
+  const key = JSON.stringify([record?.location ?? {}, record?.structure?.type ?? "keep", catalogStamp(catalog), rules ?? null]);
   let hit = fullCache.get(key);
   if (!hit) {
     hit = stepsById(fullBuild(record?.location ?? {}, { rules, catalog, structure: record?.structure?.type ?? "keep" }).record, catalog);
@@ -190,7 +204,8 @@ export function rollPlace(where, difficulty, { settlements = [], terrain, rules,
     const reach = rules?.questMaxMiles?.[difficulty] ?? 60;
     const near = list.filter(s => (Number(s.distance) || 0) <= reach);
     const s = near.length ? pick(near, rng) : [...list].sort((a, b) => (a.distance ?? 0) - (b.distance ?? 0))[0];
-    return { kind: "settlement", key: s.key, name: s.name, distance: Math.max(0, Math.round(Number(s.distance) || 0)), source: s.source ?? "" };
+    return { kind: "settlement", key: s.key, name: s.name, distance: Math.max(0, Math.round(Number(s.distance) || 0)), source: s.source ?? "",
+      ...(s.noteId ? { noteId: s.noteId } : {}) };
   }
   const pool = [...(QUEST_PLACES[terrain] ?? []), ...QUEST_PLACES.any];
   const distance = Math.max(1, Math.round(rollFormula(rules?.questMiles?.[difficulty] ?? "2d6", rng)));
@@ -259,6 +274,15 @@ export function transitionQuest(quest, op, { turn = 0 } = {}) {
   }
 }
 
+const PER_MILE = { mi: 1, mile: 1, miles: 1, ft: 5280, feet: 5280, foot: 5280, yd: 1760, yard: 1760, yards: 1760,
+  km: 1.609344, kilometer: 1.609344, kilometers: 1.609344, kilometre: 1.609344, kilometres: 1.609344,
+  m: 1609.344, meter: 1609.344, meters: 1609.344, metre: 1609.344, metres: 1609.344 };
+
+/** How many of a scene's grid units make a mile (null for units this module doesn't know). */
+export function unitsPerMile(units) {
+  return PER_MILE[String(units ?? "").trim().toLowerCase().replace(/\.$/, "")] ?? null;
+}
+
 /** Splits gold among n people: whole GP, the odd ones to the first. */
 export function splitGold(gold, n) {
   const total = Math.max(0, Math.floor(Number(gold) || 0));
@@ -268,17 +292,20 @@ export function splitGold(gold, n) {
 }
 
 /**
- * Where a quest in the wild lies on the map, from the Bastion's marker: `distance` miles toward `direction`, in the
- * scene's units (grid.distance a square). Returns { x, y } or null when it falls off the scene.
+ * Where a quest in the wild lies on the map, from the Bastion's marker: `distance` miles toward `direction`, turned
+ * into the scene's units (`units`: mi, ft, km, m, yd; grid.distance of them a square). Returns { x, y }, or null when
+ * it falls off the scene or the scene's units aren't known (the GM then places the pin by hand).
  */
-export function wildPoint(marker, place, { gridSize = 100, gridDistance = 1, width = Infinity, height = Infinity, offsetX = 0, offsetY = 0 } = {}) {
+export function wildPoint(marker, place, { gridSize = 100, gridDistance = 1, units = "mi", width = Infinity, height = Infinity, offsetX = 0, offsetY = 0 } = {}) {
   if (!marker || place?.kind !== "wild") return null;
   const i = COMPASS.indexOf(place.direction);
   if (i < 0) return null;
+  const perMile = unitsPerMile(units);
+  if (!perMile) return null;
   const angle = (i * Math.PI) / 4; // N = 0, clockwise
-  const px = ((Number(place.distance) || 0) / (Number(gridDistance) || 1)) * (Number(gridSize) || 100);
-  const x = Math.round((Number(marker.x) || 0) + Math.sin(angle) * px);
-  const y = Math.round((Number(marker.y) || 0) - Math.cos(angle) * px);
+  const px = (((Number(place.distance) || 0) * perMile) / (Number(gridDistance) || 1)) * (Number(gridSize) || 100);
+  const x = Math.round((Number(marker.x) || 0) + Math.sin(angle) * px) || 0;
+  const y = Math.round((Number(marker.y) || 0) - Math.cos(angle) * px) || 0;
   if (x < offsetX || y < offsetY || x > offsetX + width || y > offsetY + height) return null;
   return { x, y };
 }

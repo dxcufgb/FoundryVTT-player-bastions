@@ -1,4 +1,4 @@
-import { MODULE_ID, t, rules, catalog, now, escapeHTML, formatGameTime } from "../util.js";
+import { MODULE_ID, t, rules, catalog, now, escapeHTML, formatGameTime, isResponsibleGM } from "../util.js";
 import { registerCoreTests } from "./core-tests.js";
 import { ACTIONS } from "../actions.js";
 import { getEntry, getRecord, allBastions, ownerActors, ownershipFor, canAct } from "../store.js";
@@ -1642,11 +1642,17 @@ export function registerQuench(quench) {
         const map = await Scene.create({ name: `${PREFIX} Places`, width: 3000, height: 3000, grid: { type: 0, size: 50, distance: 10, units: "mi" } });
         try {
           await game.settings.set(MODULE_ID, "places", "faerun");
-          await map.createEmbeddedDocuments("Note", [{ x: 1500, y: 1000, text: "Waterdeep" }]);
+          const [wd] = await map.createEmbeddedDocuments("Note", [{ x: 1500, y: 1000, text: "Waterdeep" }]);
           invalidatePlaces();
           assert.equal(placeMarks("waterdeep", map.id).length, 1, "a note with the name marks the place");
-          await autoMarkPlaces();
-          assert.ok(game.settings.get(MODULE_ID, "placeMarks").waterdeep, "the mark is remembered");
+          // Only the responsible GM remembers marks: the world's own Waterdeep mark (if it has a valid one) stays first.
+          if (isResponsibleGM()) {
+            const before = placeMarks("waterdeep").find(h => h.scene.id !== map.id);
+            await autoMarkPlaces();
+            const stored = game.settings.get(MODULE_ID, "placeMarks").waterdeep;
+            const want = before ? { sceneId: before.scene.id, noteId: before.note.id } : { sceneId: map.id, noteId: wd.id };
+            assert.deepEqual({ sceneId: stored?.sceneId, noteId: stored?.noteId }, want, "the mark is remembered");
+          }
           const mark = await markPlace("candlekeep", { sceneUuid: map.uuid, x: 1000, y: 1500 });
           assert.equal(map.notes.get(mark.noteId)?.getFlag(MODULE_ID, "place"), "candlekeep");
           const record = { marker: { sceneUuid: map.uuid, x: 1000, y: 1000 } };
@@ -1656,6 +1662,11 @@ export function registerQuench(quench) {
           const listed = placeSettlements(record);
           assert.equal(listed.find(p => p.id === "candlekeep").distance, 100);
           assert.isTrue(await ensurePlaceMarked("candlekeep", { sceneUuid: map.uuid }), "already marked: nothing asked");
+          // A note renamed to another place stands for that place from then on, not the old one.
+          await wd.update({ text: "Neverwinter" });
+          invalidatePlaces();
+          assert.equal(placeMarks("waterdeep", map.id).length, 0, "the renamed note no longer marks Waterdeep");
+          assert.equal(placeMarks("neverwinter", map.id).length, 1);
         } finally {
           await map.delete();
           await game.settings.set(MODULE_ID, "placeMarks", marks);

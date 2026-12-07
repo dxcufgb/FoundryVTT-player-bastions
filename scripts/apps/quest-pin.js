@@ -12,7 +12,8 @@ const { ApplicationV2, HandlebarsApplicationMixin } = foundry.applications.api;
  * `onPick(point)` (which returns { ok, reason }). One window per key. `PlacePinApp.ask(options)` resolves to the
  * picked point once it is placed, or null when the window is closed first.
  *
- * Options: { key, title, subtitle, name, hint, sceneId, onPick }.
+ * Options: { key, title, subtitle, name, hint, sceneId, lockScene, onPick }. With `lockScene` the place can only go on
+ * `sceneId` (the dropdown is fixed to it).
  */
 export class PlacePinApp extends HandlebarsApplicationMixin(ApplicationV2) {
   static instances = new Map();
@@ -43,10 +44,14 @@ export class PlacePinApp extends HandlebarsApplicationMixin(ApplicationV2) {
     this.onPick = options.onPick;
     /** The scene chosen in the dropdown: the one asked for, else the one on screen. */
     this.sceneId = options.sceneId ?? canvas?.scene?.id ?? game.scenes?.contents[0]?.id ?? "";
+    this.lockScene = !!(options.lockScene && options.sceneId);
     /** Set once the GM went to the chosen scene: the place's name and the pin button show. */
     this.went = false;
     this.waiting = [];
     this.placed = null;
+    /** Set once the window closes: a map pick still under way is cancelled and places nothing. */
+    this.closed = false;
+    this.picking = null;
   }
 
   static DEFAULT_OPTIONS = {
@@ -65,6 +70,8 @@ export class PlacePinApp extends HandlebarsApplicationMixin(ApplicationV2) {
 
   _onClose(options) {
     super._onClose(options);
+    this.closed = true;
+    this.picking?.abort();
     PlacePinApp.instances.delete(this.key);
     for (const resolve of this.waiting.splice(0)) resolve(this.placed);
   }
@@ -76,10 +83,11 @@ export class PlacePinApp extends HandlebarsApplicationMixin(ApplicationV2) {
 
   async _prepareContext() {
     if (!this.valid) return { missing: true };
-    const scenes = (game.scenes?.contents ?? []).slice().sort((a, b) => a.name.localeCompare(b.name))
+    const scenes = (game.scenes?.contents ?? []).filter(s => !this.lockScene || s.id === this.sceneId)
+      .sort((a, b) => a.name.localeCompare(b.name))
       .map(s => ({ id: s.id, name: s.navName || s.name, selected: s.id === this.sceneId }));
     return { title: this.place.title, place: this.place.name, placeText: this.place.subtitle, hint: this.place.hint, scenes,
-      went: this.went, sceneName: game.scenes?.get(this.sceneId)?.name ?? "" };
+      went: this.went, locked: this.lockScene, sceneName: game.scenes?.get(this.sceneId)?.name ?? "" };
   }
 
   _onRender(context, options) {
@@ -90,7 +98,7 @@ export class PlacePinApp extends HandlebarsApplicationMixin(ApplicationV2) {
 
   /** Opens the chosen scene and shows the place's name with the pin button. */
   static async #onGoScene() {
-    const scene = game.scenes?.get(this.element.querySelector("select[data-scene]")?.value ?? this.sceneId);
+    const scene = game.scenes?.get(this.lockScene ? this.sceneId : this.element.querySelector("select[data-scene]")?.value ?? this.sceneId);
     if (!scene) return ui.notifications.warn(t("Places.NoScene"));
     this.sceneId = scene.id;
     await scene.view();
@@ -106,9 +114,16 @@ export class PlacePinApp extends HandlebarsApplicationMixin(ApplicationV2) {
       if (scene) await scene.view();
     }
     await this.minimize();
-    const point = await pickPoint();
+    this.picking = new AbortController();
+    const point = await pickPoint({ signal: this.picking.signal });
+    this.picking = null;
+    // Closed while the GM was picking: nothing is placed (whoever asked was already told it was cancelled).
+    if (this.closed) return;
     await this.maximize();
     if (!point) return;
+    if (this.lockScene && point.sceneUuid !== game.scenes?.get(this.sceneId)?.uuid) {
+      return ui.notifications.warn(t("Places.WrongScene", { scene: game.scenes?.get(this.sceneId)?.name ?? "" }));
+    }
     const res = await this.onPick?.(point);
     if (res?.ok === false) {
       if (res.reason) ui.notifications.warn(res.reason);

@@ -22,10 +22,10 @@ import { GROUNDS, FOOTPRINTS } from "../data/grounds.js";
 import { syncLayout, wallFixtures, buildingWalls, mergeSegments, boundsOf, ROAD } from "../core/layout.js";
 import { mapPlan } from "../core/mapplan.js";
 import { SECTIONS, SYSTEM_SECTION, sectionOfExpansion, sectionOfFacility, specialSlots, canTakeFacility, mergeSameKind } from "../core/sections.js";
-import { settlementList, cleanSettlement, quoteRoute, makeRequest, rollTradeRequest, transitionRoute, advanceTrade, canAcceptRoute, routeTotals, tradeCandidates, requestChance, settlementRoom, routeCapacity, routeCharge, rememberSize } from "../core/trade.js";
+import { normName, settlementList, cleanSettlement, quoteRoute, makeRequest, rollTradeRequest, transitionRoute, advanceTrade, canAcceptRoute, routeTotals, tradeCandidates, requestChance, settlementRoom, routeCapacity, routeCharge, rememberSize } from "../core/trade.js";
 import { EFFECT_PRESETS, MODES, isInside, resolveChange, cleanEffect, activeEffects, effectData, effectStamp, planActorEffects } from "../core/effects.js";
 import { bastionScale, questOdds, rollQuestCount, countOdds, difficultyFor, levelTier, goldFor, rarityOdds, rollReward, rollItem,
-  rollQuest, rollPlace, rollBoard, lapsedOffers, transitionQuest, splitGold, wildPoint, boardLevel, DIFFICULTIES, RARITIES } from "../core/quests.js";
+  rollQuest, rollPlace, rollBoard, lapsedOffers, transitionQuest, splitGold, wildPoint, unitsPerMile, boardLevel, DIFFICULTIES, RARITIES } from "../core/quests.js";
 import { QUEST_TYPES } from "../data/tables.js";
 import { FAERUN_PLACES } from "../data/faerun.js";
 import { CODEX_JOURNALS, INHABITANTS, codexId, codexUuid, codexJournalOf, journalId, pageId, folderId } from "../core/codex.js";
@@ -1669,6 +1669,19 @@ export function registerCoreTests({ describe, it, assert }) {
       assert.equal(bg.source, "faerun");
       assert.ok(bg.marked);
     });
+    it("one place, one key: apostrophes and accents don't split it, and its note keeps the place's key", () => {
+      const rec = workedExampleRecord();
+      assert.equal(normName("Baldur’s Gate"), normName("the Baldurs Gate"));
+      const places = [{ id: "baldurs-gate", name: "Baldur's Gate", size: "metropolis", region: "R", distance: null }];
+      const list = settlementList(rec, [{ id: "n1", name: "Baldur’s Gate", distance: 30, placeId: "baldurs-gate", size: "metropolis" }], places);
+      const hits = list.filter(s => normName(s.name) === normName("Baldur's Gate"));
+      assert.equal(hits.length, 1, "listed once");
+      assert.equal(hits[0].key, "faerun:baldurs-gate", "the note keeps the place's key: its routes still count");
+      assert.equal(hits[0].noteId, "n1");
+      assert.equal(hits[0].distance, 30);
+      const plain = settlementList(rec, [{ id: "n2", name: "Mill End", distance: 9 }]);
+      assert.equal(plain.find(s => s.name === "Mill End").key, "n2", "a plain note keeps its own id");
+    });
     it("rolls and requests never go to a place whose distance isn't known; the GM's dialogs can", () => {
       const rec = workedExampleRecord();
       const list = settlementList(rec, [], [{ id: "x", name: "Far Town", size: "town", region: "R", distance: null },
@@ -1981,6 +1994,26 @@ export function registerCoreTests({ describe, it, assert }) {
       assert.deepEqual(wildPoint({ x: 5000, y: 5000 }, { kind: "wild", distance: 10, direction: "E" }, grid), { x: 5200, y: 5000 });
       assert.equal(wildPoint({ x: 100, y: 100 }, { kind: "wild", distance: 50, direction: "W" }, grid), null);
       assert.equal(wildPoint({ x: 0, y: 0 }, { kind: "settlement", distance: 5 }, grid), null);
+    });
+
+    it("a wild place's miles turn into the scene's units; unknown units leave the pin to the GM", () => {
+      const place = { kind: "wild", distance: 1, direction: "E" };
+      const at = units => wildPoint({ x: 0, y: 0 }, place, { gridSize: 100, gridDistance: 5280, units });
+      assert.deepEqual(at("ft"), { x: 100, y: 0 }, "a mile is 5280 ft");
+      assert.deepEqual(wildPoint({ x: 0, y: 0 }, place, { gridSize: 100, gridDistance: 1, units: "mi" }), { x: 100, y: 0 });
+      assert.deepEqual(wildPoint({ x: 0, y: 0 }, { ...place, distance: 10 }, { gridSize: 100, gridDistance: 1, units: "km" }), { x: 1609, y: 0 });
+      assert.equal(at("leagues"), null);
+      assert.equal(at(""), null);
+      assert.equal(unitsPerMile("Miles"), 1);
+    });
+
+    it("the Bastion's size follows the catalog's contents, not only its size", () => {
+      const rec = founded();
+      rec.features.wt = { id: "watchtower", count: 4 };
+      const four = bastionScale(rec, { rules, catalog });
+      const more = buildCatalog({ watchtower: { max: 8 } });
+      assert.ok(bastionScale(rec, { rules, catalog: more }) <= four, "eight towers allowed: four is a smaller share");
+      assert.equal(bastionScale(rec, { rules, catalog }), four, "the same catalog gives the same answer");
     });
   });
 

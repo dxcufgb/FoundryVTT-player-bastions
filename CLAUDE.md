@@ -93,13 +93,16 @@ fields live in the GitHub wiki (`FoundryVTT-player-bastions.wiki`): update the w
   `endQuest`, `pinQuest` (GM), `questOp` (owners: accept, decline, abandon). Tab "quests" (`questsPage`, facilities-page.js).
   Setting `questsEachTurn`. `scripts/items.js`: `randomMagicItem(rarity, { consumable })` (treasure events and quests).
 - Place list: `scripts/gazetteer.js` (setting `places` "faerun"/"off"; hidden `placeMarks` { <placeId>: { sceneId, noteId } }).
-  A place is marked by a note flagged `place` or any note of its name (`normName`) on any scene; `autoMarkPlaces`
+  A place is marked by a note flagged `place` or any note of its name (`normName`, core/trade.js; `placeOfNote`) on any scene; `autoMarkPlaces`
   (responsible GM, ready and debounced on note/scene changes) remembers them. `placeSettlements(record)` feeds
   `settlementList(record, notes, places)` (key `faerun:<id>`, `source: "faerun"`, distance null unless marked on the
   marker's scene). Rolls (`tradeCandidates`, `rollPlace`) skip unknown distances; the GM's dialogs pass `{ unknown: true }`.
   Whenever the GM uses an unmarked place (wizard settlement name, Add settlement, New request) `ensurePlaceMarked` asks
   through `PlacePinApp.ask` (apps/quest-pin.js; `QuestPinApp` extends it). `requestTradeRoute` takes `distance` for one
-  off the Bastion's map.
+  off the Bastion's map (blank is refused, 0 is a distance). A map note that stands for a place keeps the key
+  `faerun:<id>` (`placeId` from tradeSettlements, `noteId` kept), so routes and sizes stay with the place.
+  `settlementsNear` (marker.js) skips Bastion markers and quest pins. `ensurePlaceMarked` with a scene locks the pin
+  dialog to it and is true only once the place stands there.
 - `scripts/tests/` – `core-tests.js` (shared engine tests), `quench.js` (Quench batches + built-in runner); `tests/run-node.mjs`.
 
 ## Invariants

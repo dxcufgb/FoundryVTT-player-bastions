@@ -256,7 +256,11 @@ export class FoundingWizard extends HandlebarsApplicationMixin(ApplicationV2) {
     if (this.askedPlace === asked) return;
     this.askedPlace = asked;
     ensurePlaceMarked(place.id, { sceneUuid: marker?.sceneUuid ?? null })
-      .then(ok => { if (ok && placeByName(this.answers.location.settlement?.name)?.id === place.id && measure()) this.render(); })
+      // Only while it is still the same settlement and the same marker (the GM may have moved it meanwhile).
+      .then(ok => {
+        if (!ok || this.answers.marker !== marker || placeByName(this.answers.location.settlement?.name)?.id !== place.id) return;
+        if (measure()) this.render();
+      })
       .catch(err => console.warn("dxcufgbs-player-bastions | place mark", err));
   }
 
