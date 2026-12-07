@@ -1662,6 +1662,8 @@ export function registerQuench(quench) {
           const listed = placeSettlements(record);
           assert.equal(listed.find(p => p.id === "candlekeep").distance, 100);
           assert.isTrue(await ensurePlaceMarked("candlekeep", { sceneUuid: map.uuid }), "already marked: nothing asked");
+          assert.isFalse(await ensurePlaceMarked("candlekeep", { sceneUuid: "Scene.dxpbNoSuchScene" }),
+            "the Bastion's map is gone: a mark on another scene doesn't count");
           // A note renamed to another place stands for that place from then on, not the old one.
           await wd.update({ text: "Neverwinter" });
           invalidatePlaces();

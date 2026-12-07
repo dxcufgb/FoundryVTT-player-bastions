@@ -157,6 +157,8 @@ export async function ensurePlaceMarked(id, { sceneUuid = null } = {}) {
   const place = PLACES.get(id);
   if (!place) return false;
   const scene = sceneUuid ? fromUuidSync(sceneUuid) : null;
+  // The Bastion's map is gone: a mark elsewhere doesn't give its distance, and there is nowhere to ask for one.
+  if (sceneUuid && !scene) return false;
   if (placeMarks(id, scene?.id ?? null).length) return true;
   if (!game.user.isGM) return false;
   const { PlacePinApp } = await import("./apps/quest-pin.js");

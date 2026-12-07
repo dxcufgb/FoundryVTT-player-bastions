@@ -64,11 +64,11 @@ export function findQuestPoint(record, quest) {
     const n = scene.notes.get(p.noteId ?? p.key);
     if (n) return beside(scene, n);
   }
-  // A place of the place list: the note that marks it, where its distance was measured (the Bastion's scene) first.
+  // A place of the place list: only the note that marks it on the Bastion's scene, where its distance was measured.
+  // Not marked there: the GM places the pin by hand.
   if (String(p.key ?? "").startsWith("faerun:")) {
-    const id = p.key.slice("faerun:".length);
-    const hit = (scene ? placeMarks(id, scene.id)[0] : null) ?? placeMarks(id)[0];
-    if (hit) return beside(hit.scene, hit.note);
+    const hit = scene ? placeMarks(p.key.slice("faerun:".length), scene.id)[0] : null;
+    return hit ? beside(hit.scene, hit.note) : null;
   }
   const norm = normName;
   const want = norm(p.name);
